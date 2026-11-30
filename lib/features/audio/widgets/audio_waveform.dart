@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:pro_video_editor/core/models/audio/waveform_configs_model.dart';
 import 'package:pro_video_editor/features/audio/widgets/streaming_waveform.dart';
 import 'package:pro_video_editor/features/audio/widgets/waveform_painter.dart';
