@@ -331,7 +331,7 @@ internal enum BitrateCappedExporter {
     var audioOutput: AVAssetReaderAudioMixOutput?
     var audioInput: AVAssetWriterInput?
     if !audioTracks.isEmpty {
-      let format = await audioFormat(for: audioTracks.first)
+      let format = await audioFormat(for: audioTracks)
       let output = AVAssetReaderAudioMixOutput(
         audioTracks: audioTracks, audioSettings: readerLPCMSettings(format))
       output.audioMix = audioMix
@@ -573,44 +573,66 @@ internal enum BitrateCappedExporter {
   /// The decoded audio format the reader delivers and the writer encodes.
   ///
   /// [channels] is clamped to at most stereo and [sampleRate] to a rate AAC
-  /// accepts ([aacSampleRate(for:)]). A mono source stays mono; stereo and
-  /// any surround layout (5.1, 7.1, …) resolve to stereo, and the reader is
+  /// accepts ([aacSampleRate(for:)]). Only an all-mono mix stays mono; stereo
+  /// and any surround layout (5.1, 7.1, …) resolve to stereo, and the reader is
   /// given an explicit channel layout ([readerLPCMSettings]) so it performs
   /// the downmix deterministically instead of leaving multichannel reduction
   /// to the AAC encoder (whose implicit behavior varies by OS version).
-  private struct AudioFormat {
+  struct AudioFormat {
     let sampleRate: Double
     let channels: Int
   }
 
-  private static func audioFormat(for track: AVAssetTrack?) async -> AudioFormat {
-    var sampleRate = 44_100.0
-    var channels = 2
+  /// The format to mix [tracks] into: stereo as soon as any of them carries
+  /// stereo, at the highest sample rate among them.
+  ///
+  /// Every format of every track counts. The clips of a sequence share one
+  /// composition track, so a stereo clip after a mono recording is a second
+  /// format of that track rather than a track of its own.
+  ///
+  /// The format used to follow the first format of the first track alone.
+  /// With a mono recording first, a stereo song or clip was folded into mono
+  /// at constant power (0.707 L + 0.707 R), which plays what the two channels
+  /// share 3 dB louder than in a preview; a mono track mixed into stereo
+  /// plays at its own level on both channels. A song over a 16 kHz recording
+  /// was likewise resampled to 16 kHz. A track without a readable format
+  /// counts as stereo at 44.1 kHz.
+  static func audioFormat(for tracks: [AVAssetTrack]) async -> AudioFormat {
+    var sampleRate = 0.0
+    var channels = 1
 
-    if let track = track {
-      let formatDescriptions: [Any]
-      if #available(iOS 15.0, macOS 13.0, *) {
-        formatDescriptions = (try? await track.load(.formatDescriptions)) ?? []
-      } else {
-        formatDescriptions = track.formatDescriptions
+    for track in tracks {
+      let descriptions = await basicDescriptions(of: track)
+      if descriptions.isEmpty {
+        sampleRate = max(sampleRate, 44_100)
+        channels = 2
       }
-      for description in formatDescriptions {
-        let formatDesc = description as! CMFormatDescription
-        if let basic = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) {
-          if basic.pointee.mSampleRate > 0 {
-            sampleRate = basic.pointee.mSampleRate
-          }
-          if basic.pointee.mChannelsPerFrame > 0 {
-            channels = Int(basic.pointee.mChannelsPerFrame)
-          }
-          break
-        }
+      for basic in descriptions {
+        sampleRate = max(sampleRate, basic.mSampleRate > 0 ? basic.mSampleRate : 44_100)
+        channels = max(channels, basic.mChannelsPerFrame > 0 ? Int(basic.mChannelsPerFrame) : 2)
       }
     }
 
     return AudioFormat(
-      sampleRate: aacSampleRate(for: sampleRate),
-      channels: min(max(channels, 1), 2))
+      sampleRate: aacSampleRate(for: sampleRate > 0 ? sampleRate : 44_100),
+      channels: tracks.isEmpty ? 2 : min(channels, 2))
+  }
+
+  /// The stream descriptions of every audio format in [track]: one per
+  /// source format its segments play.
+  private static func basicDescriptions(
+    of track: AVAssetTrack
+  ) async -> [AudioStreamBasicDescription] {
+    let formatDescriptions: [Any]
+    if #available(iOS 15.0, macOS 13.0, *) {
+      formatDescriptions = (try? await track.load(.formatDescriptions)) ?? []
+    } else {
+      formatDescriptions = track.formatDescriptions
+    }
+    return formatDescriptions.compactMap { description in
+      CMAudioFormatDescriptionGetStreamBasicDescription(description as! CMFormatDescription)?
+        .pointee
+    }
   }
 
   /// The sample rates the AAC encoder takes, as listed by
@@ -634,7 +656,7 @@ internal enum BitrateCappedExporter {
   /// downmix a >2-channel source to the target layout up front, rather than
   /// vending the source channel count and leaving the downmix to the AAC
   /// encoder.
-  private static func readerLPCMSettings(_ format: AudioFormat) -> [String: Any] {
+  static func readerLPCMSettings(_ format: AudioFormat) -> [String: Any] {
     return [
       AVFormatIDKey: kAudioFormatLinearPCM,
       AVSampleRateKey: format.sampleRate,

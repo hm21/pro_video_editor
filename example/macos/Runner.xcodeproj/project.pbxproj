@@ -24,6 +24,7 @@
 		331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C80D7294CF71000263BE5 /* RunnerTests.swift */; };
 		A1B2C3D400000000000000E3 /* ExportSessionGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400000000000000E4 /* ExportSessionGuardTests.swift */; };
 		CA9CE10000000000000000A1 /* BitrateCappedExporterCancelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9CE10000000000000000A2 /* BitrateCappedExporterCancelTests.swift */; };
+		5E7E0AF000000000000000A1 /* BitrateCappedExporterAudioFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7E0AF000000000000000A2 /* BitrateCappedExporterAudioFormatTests.swift */; };
 		A1B2C3D400000000000000E7 /* TrimmedPreTranscodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400000000000000E8 /* TrimmedPreTranscodeTests.swift */; };
 		A1B2C3D4E5F6A7B8C9D07E01 /* EmptyClipWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D07E02 /* EmptyClipWindowTests.swift */; };
 		FC0A8C010000000000000001 /* SourceFrameTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0A8C010000000000000002 /* SourceFrameTimingTests.swift */; };
@@ -79,6 +80,7 @@
 		331C80D7294CF71000263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		A1B2C3D400000000000000E4 /* ExportSessionGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ExportSessionGuardTests.swift; path = ../shared_tests/ExportSessionGuardTests.swift; sourceTree = SOURCE_ROOT; };
 		CA9CE10000000000000000A2 /* BitrateCappedExporterCancelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BitrateCappedExporterCancelTests.swift; path = ../shared_tests/BitrateCappedExporterCancelTests.swift; sourceTree = SOURCE_ROOT; };
+		5E7E0AF000000000000000A2 /* BitrateCappedExporterAudioFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BitrateCappedExporterAudioFormatTests.swift; path = ../shared_tests/BitrateCappedExporterAudioFormatTests.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D400000000000000E8 /* TrimmedPreTranscodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TrimmedPreTranscodeTests.swift; path = ../shared_tests/TrimmedPreTranscodeTests.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6A7B8C9D07E02 /* EmptyClipWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EmptyClipWindowTests.swift; path = ../shared_tests/EmptyClipWindowTests.swift; sourceTree = SOURCE_ROOT; };
 		FC0A8C010000000000000002 /* SourceFrameTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SourceFrameTimingTests.swift; path = ../shared_tests/SourceFrameTimingTests.swift; sourceTree = SOURCE_ROOT; };
@@ -158,6 +160,7 @@
 				331C80D7294CF71000263BE5 /* RunnerTests.swift */,
 				A1B2C3D400000000000000E4 /* ExportSessionGuardTests.swift */,
 				CA9CE10000000000000000A2 /* BitrateCappedExporterCancelTests.swift */,
+				5E7E0AF000000000000000A2 /* BitrateCappedExporterAudioFormatTests.swift */,
 				A1B2C3D400000000000000E8 /* TrimmedPreTranscodeTests.swift */,
 				FC0A8C010000000000000002 /* SourceFrameTimingTests.swift */,
 				A1B2C3D4E5F6A7B8C9D07E02 /* EmptyClipWindowTests.swift */,
@@ -463,6 +466,7 @@
 				331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */,
 				A1B2C3D400000000000000E3 /* ExportSessionGuardTests.swift in Sources */,
 				CA9CE10000000000000000A1 /* BitrateCappedExporterCancelTests.swift in Sources */,
+				5E7E0AF000000000000000A1 /* BitrateCappedExporterAudioFormatTests.swift in Sources */,
 				A1B2C3D400000000000000E7 /* TrimmedPreTranscodeTests.swift in Sources */,
 				FC0A8C010000000000000001 /* SourceFrameTimingTests.swift in Sources */,
 				A1B2C3D4E5F6A7B8C9D07E01 /* EmptyClipWindowTests.swift in Sources */,
