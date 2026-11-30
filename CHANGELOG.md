@@ -1,5 +1,5 @@
 ## 2.55.1
-- **FIX**(iOS, macOS): A stereo audio track mixed over a clip recorded in mono no longer comes out about 3 dB louder in a video rendered with a `bitrate`. The export took its channel count from the first audio track, so it was mono and folded the stereo track into it; it is now stereo as soon as any track is, and plays every track at its own level.
+- **FIX**(iOS, macOS): In a video rendered with a `bitrate`, a stereo song or clip played over or after a clip recorded in mono no longer comes out about 3 dB louder, and a song over a low-rate recording keeps its sample rate. The export took its audio format from the first clip alone; it is now stereo as soon as any audio is, at the highest sample rate among them.
 
 ## 2.55.0
 - **FEAT**: `VideoEffect.params` shapes a built-in effect beyond its intensity, by the names in `VideoEffectParams`: how often it bursts, how far and how fast it moves, its tempo, scanlines, grain, sepia, flicker, sizes, an upright mirror and the glow's threshold and radius. Without params every effect renders as before; a strobe never flashes more than three times a second, an old film's flicker stays below a flash, and a triggered hit keeps its own pace.

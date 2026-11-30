@@ -13,55 +13,100 @@ import XCTest
 /// recorded in mono with a stereo song over it came out mono, and the song's
 /// shared centre played 3 dB louder than in the editor's preview.
 final class BitrateCappedExporterAudioFormatTests: XCTestCase {
-  private let sampleRate = 44_100.0
   private let toneLevel: Float = 0.25
 
-  func testAMonoClipUnderAStereoSongMixesToStereo() async throws {
-    let tracks = try await compositionTracks(
-      tone(channels: 1, level: 0), tone(channels: 2, level: toneLevel))
+  /// A tone's RMS is its amplitude / √2; a fold to mono at constant power
+  /// makes it 3 dB louder, 0.25 instead of 0.177.
+  private var toneRMS: Float { toneLevel / sqrt(2) }
 
-    let format = await BitrateCappedExporter.audioFormat(for: tracks)
+  /// The assets and compositions a test reads through, held until it ends:
+  /// a track does not keep its asset alive.
+  private var retained: [AnyObject] = []
+
+  override func tearDown() {
+    retained.removeAll()
+    super.tearDown()
+  }
+
+  func testAMonoClipUnderAStereoSongMixesToStereo() async throws {
+    let format = try await format(
+      of: composition([[tone(channels: 1, level: 0)], [tone(channels: 2, level: toneLevel)]]))
 
     XCTAssertEqual(format.channels, 2)
   }
 
   func testAStereoTrackFirstStillMixesToStereo() async throws {
-    let tracks = try await compositionTracks(
-      tone(channels: 2, level: toneLevel), tone(channels: 1, level: 0))
-
-    let format = await BitrateCappedExporter.audioFormat(for: tracks)
+    let format = try await format(
+      of: composition([[tone(channels: 2, level: toneLevel)], [tone(channels: 1, level: 0)]]))
 
     XCTAssertEqual(format.channels, 2)
   }
 
   func testOnlyMonoTracksStayMono() async throws {
-    let tracks = try await compositionTracks(
-      tone(channels: 1, level: toneLevel), tone(channels: 1, level: 0))
-
-    let format = await BitrateCappedExporter.audioFormat(for: tracks)
+    let format = try await format(
+      of: composition([
+        [tone(channels: 1, level: toneLevel), tone(channels: 1, level: 0)],
+        [tone(channels: 1, level: 0)],
+      ]))
 
     XCTAssertEqual(format.channels, 1)
   }
 
+  func testAStereoClipAfterAMonoClipMixesToStereo() async throws {
+    // The clips of a sequence share one composition track, so the stereo
+    // clip is that track's second format, not a track of its own.
+    let format = try await format(
+      of: composition([[tone(channels: 1, level: toneLevel), tone(channels: 2, level: toneLevel)]]))
+
+    XCTAssertEqual(format.channels, 2)
+  }
+
+  func testTheHighestSampleRateOfAnyTrackIsKept() async throws {
+    let overlaid = try await format(
+      of: composition([
+        [tone(channels: 1, level: toneLevel, sampleRate: 16_000)],
+        [tone(channels: 2, level: toneLevel, sampleRate: 48_000)],
+      ]))
+    let sequenced = try await format(
+      of: composition([
+        [
+          tone(channels: 1, level: toneLevel, sampleRate: 16_000),
+          tone(channels: 1, level: toneLevel, sampleRate: 48_000),
+        ]
+      ]))
+
+    XCTAssertEqual(overlaid.sampleRate, 48_000)
+    XCTAssertEqual(sequenced.sampleRate, 48_000)
+  }
+
   func testAStereoSongOverAMonoClipKeepsItsLevel() async throws {
     let levels = try await mixedLevels(
-      tone(channels: 1, level: 0), tone(channels: 2, level: toneLevel))
+      of: composition([[tone(channels: 1, level: 0)], [tone(channels: 2, level: toneLevel)]]))
 
-    // A tone's RMS is its amplitude / √2; a fold to mono at constant power
-    // made it 3 dB louder, 0.25 instead of 0.177.
     XCTAssertEqual(levels.count, 2)
     for level in levels {
-      XCTAssertEqual(level, toneLevel / sqrt(2), accuracy: 0.005)
+      XCTAssertEqual(level, toneRMS, accuracy: 0.005)
     }
   }
 
   func testAMonoClipUnderAStereoSongKeepsItsLevelOnBothChannels() async throws {
     let levels = try await mixedLevels(
-      tone(channels: 1, level: toneLevel), tone(channels: 2, level: 0))
+      of: composition([[tone(channels: 1, level: toneLevel)], [tone(channels: 2, level: 0)]]))
 
     XCTAssertEqual(levels.count, 2)
     for level in levels {
-      XCTAssertEqual(level, toneLevel / sqrt(2), accuracy: 0.005)
+      XCTAssertEqual(level, toneRMS, accuracy: 0.005)
+    }
+  }
+
+  func testAStereoClipAfterAMonoClipKeepsItsLevel() async throws {
+    let levels = try await mixedLevels(
+      of: composition([[tone(channels: 1, level: 0), tone(channels: 2, level: toneLevel)]]),
+      from: 1, to: 2)
+
+    XCTAssertEqual(levels.count, 2)
+    for level in levels {
+      XCTAssertEqual(level, toneRMS, accuracy: 0.005)
     }
   }
 
@@ -69,7 +114,9 @@ final class BitrateCappedExporterAudioFormatTests: XCTestCase {
 
   /// One second of a 440 Hz tone at [level] on every one of [channels], in a
   /// file removed after the test. Level 0 writes silence.
-  private func tone(channels: AVAudioChannelCount, level: Float) throws -> AVURLAsset {
+  private func tone(
+    channels: AVAudioChannelCount, level: Float, sampleRate: Double = 44_100
+  ) throws -> AVURLAsset {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("audio-format-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -86,37 +133,42 @@ final class BitrateCappedExporterAudioFormatTests: XCTestCase {
       }
     }
     try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
-    return AVURLAsset(url: url)
+    let asset = AVURLAsset(url: url)
+    retained.append(asset)
+    return asset
   }
 
-  /// A composition with [first] and [second] laid over each other, as the
-  /// export lays a clip's sound and a custom track; returns its audio tracks
-  /// in that order.
-  private func compositionTracks(
-    _ first: AVURLAsset, _ second: AVURLAsset
-  ) async throws -> [AVAssetTrack] {
-    try await composition(first, second).tracks(withMediaType: .audio)
-  }
-
-  private func composition(
-    _ first: AVURLAsset, _ second: AVURLAsset
-  ) async throws -> AVMutableComposition {
+  /// A composition with one audio track per entry of [tracks], each playing
+  /// its assets one after another from the start, as the export lays the
+  /// clips of a sequence on one track and every custom track on its own.
+  private func composition(_ tracks: [[AVURLAsset]]) async throws -> AVMutableComposition {
     let composition = AVMutableComposition()
-    for asset in [first, second] {
-      let source = try await asset.loadTracks(withMediaType: .audio)[0]
-      let duration = try await asset.load(.duration)
+    retained.append(composition)
+    for assets in tracks {
       let track = composition.addMutableTrack(
         withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!
-      try track.insertTimeRange(
-        CMTimeRange(start: .zero, duration: duration), of: source, at: .zero)
+      var at = CMTime.zero
+      for asset in assets {
+        let source = try await asset.loadTracks(withMediaType: .audio)[0]
+        let duration = try await asset.load(.duration)
+        try track.insertTimeRange(
+          CMTimeRange(start: .zero, duration: duration), of: source, at: at)
+        at = CMTimeAdd(at, duration)
+      }
     }
     return composition
   }
 
-  /// Mixes [first] and [second] the way the bitrate-capped export reads them
-  /// and returns the RMS of each channel of the mix, away from its edges.
-  private func mixedLevels(_ first: AVURLAsset, _ second: AVURLAsset) async throws -> [Float] {
-    let composition = try await composition(first, second)
+  private func format(of composition: AVComposition) async -> BitrateCappedExporter.AudioFormat {
+    await BitrateCappedExporter.audioFormat(for: composition.tracks(withMediaType: .audio))
+  }
+
+  /// Mixes [composition] the way the bitrate-capped export reads it and
+  /// returns the RMS of each channel of the mix between [start] and [end]
+  /// seconds (its end without one), away from the edges.
+  private func mixedLevels(
+    of composition: AVComposition, from start: Double = 0, to end: Double? = nil
+  ) async throws -> [Float] {
     let tracks = composition.tracks(withMediaType: .audio)
     let format = await BitrateCappedExporter.audioFormat(for: tracks)
     let reader = try AVAssetReader(asset: composition)
@@ -140,14 +192,20 @@ final class BitrateCappedExporterAudioFormatTests: XCTestCase {
 
     let channels = format.channels
     let frames = samples.count / channels
-    let edge = Int(sampleRate / 10)
+    let edge = Int(format.sampleRate / 10)
+    let first = Int(start * format.sampleRate) + edge
+    let last = min(frames, end.map { Int($0 * format.sampleRate) } ?? frames) - edge
+    guard first < last else {
+      XCTFail("The mix holds \(frames) frames, too few to measure")
+      return []
+    }
     return (0..<channels).map { channel in
       var sum = 0.0
-      for frame in edge..<(frames - edge) {
+      for frame in first..<last {
         let sample = Double(samples[frame * channels + channel]) / Double(Int16.max)
         sum += sample * sample
       }
-      return Float(sqrt(sum / Double(frames - 2 * edge)))
+      return Float(sqrt(sum / Double(last - first)))
     }
   }
 }
