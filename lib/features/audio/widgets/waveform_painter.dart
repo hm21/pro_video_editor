@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '/core/models/audio/waveform_data_model.dart';
 import '../models/waveform_style.dart';

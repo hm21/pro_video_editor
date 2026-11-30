@@ -1,3 +1,6 @@
+## 2.55.2
+- **CHORE**: The waveform widgets import `package:flutter/widgets.dart` instead of `package:flutter/material.dart`, which Flutter deprecates after 3.47.
+
 ## 2.55.1
 - **FIX**(iOS, macOS): In a video rendered with a `bitrate`, a stereo song or clip played over or after a clip recorded in mono no longer comes out about 3 dB louder, and a song over a low-rate recording keeps its sample rate. The export took its audio format from the first clip alone; it is now stereo as soon as any audio is, at the highest sample rate among them.
 
