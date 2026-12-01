@@ -38,6 +38,7 @@ class VideoEffectPreview extends StatefulWidget {
     required this.effects,
     required this.position,
     required this.child,
+    this.videoDuration,
   });
 
   /// The effects to show, with their time ranges on the same timeline as
@@ -49,6 +50,14 @@ class VideoEffectPreview extends StatefulWidget {
 
   /// The widget the effects are applied to.
   final Widget child;
+
+  /// Where the video ends, on the same timeline as [position].
+  ///
+  /// An effect without an [VideoEffect.endTime] fades out towards it, as the
+  /// export fades it out towards the end of the rendered video. Without it,
+  /// such an effect does not fade out in the preview. Pass the length of the
+  /// timeline the export renders, after its trim and speed changes.
+  final Duration? videoDuration;
 
   /// Whether this renderer can show the preview.
   ///
@@ -95,6 +104,7 @@ class _VideoEffectPreviewState extends State<VideoEffectPreview> {
       widget.position.addListener(_update);
     }
     if (oldWidget.position != widget.position ||
+        oldWidget.videoDuration != widget.videoDuration ||
         !listEquals(oldWidget.effects, widget.effects)) {
       _update(rebuild: false);
     }
@@ -116,7 +126,11 @@ class _VideoEffectPreviewState extends State<VideoEffectPreview> {
   /// Resolves the frame at the current position and swaps the shader when it
   /// changed. [rebuild] is false where a build follows anyway.
   void _update({bool rebuild = true}) {
-    final frame = VideoEffect.resolve(widget.effects, widget.position.value);
+    final frame = VideoEffect.resolve(
+      widget.effects,
+      widget.position.value,
+      videoDuration: widget.videoDuration,
+    );
     final hasShader = _shader != null || _glowShader != null;
     if (frame == _frame && hasShader == !frame.isIdentity) return;
 

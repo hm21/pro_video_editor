@@ -46,6 +46,18 @@ class VideoEffectGlEffect(
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = effects.isEmpty()
 
+    /** Whether an effect fades over a window that runs to the end of the video. */
+    val needsVideoEnd: Boolean
+        get() = effects.any { it.needsVideoEnd }
+
+    /**
+     * A copy whose effects without an end of their own fade over a window
+     * that ends at [videoEndUs], the end of the rendered video on the timeline
+     * the frames arrive on.
+     */
+    fun withVideoEnd(videoEndUs: Long): VideoEffectGlEffect =
+        VideoEffectGlEffect(effects.map { it.withVideoEnd(videoEndUs) })
+
     @UnstableApi
     private class VideoEffectShaderProgram(
         useHdr: Boolean,

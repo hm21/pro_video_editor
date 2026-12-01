@@ -133,6 +133,48 @@ public struct VideoEffectFrame: Sendable, Equatable {
       glowRadius: strongerGlow.glowRadius)
   }
 
+  /// This frame at `strength` of its strength, from 0, which leaves the
+  /// picture unchanged, to 1, this frame as it is; how an effect fades in and
+  /// out.
+  ///
+  /// Exactly as the Dart `VideoEffectFrame.faded`: every amount is scaled,
+  /// what only shapes an operation stays, and so do the `tiles`. This frame
+  /// itself from 1 up, `none` at 0, below and for NaN.
+  func faded(_ strength: Double) -> VideoEffectFrame {
+    if strength >= 1 { return self }
+    if !(strength > 0) { return .none }
+    return VideoEffectFrame(
+      pixelSize: pixelSize * strength,
+      rgbShift: rgbShift * strength,
+      scanlines: scanlines * strength,
+      scanlinePeriod: scanlinePeriod,
+      noise: noise * strength,
+      noiseCellSize: noiseCellSize,
+      noiseOffsetX: noiseOffsetX,
+      noiseOffsetY: noiseOffsetY,
+      bands: bands.map {
+        VideoEffectBand(top: $0.top, bottom: $0.bottom, shift: $0.shift * strength)
+      },
+      sepia: sepia * strength,
+      brightness: brightness * strength,
+      invert: invert * strength,
+      flash: flash * strength,
+      vignette: vignette * strength,
+      vignetteRadius: vignetteRadius,
+      zoom: zoom * strength,
+      offsetX: offsetX * strength,
+      offsetY: offsetY * strength,
+      mirrorX: mirrorX * strength,
+      mirrorY: mirrorY * strength,
+      tiles: tiles,
+      waveAmplitude: waveAmplitude * strength,
+      wavePeriod: wavePeriod,
+      wavePhase: wavePhase,
+      glow: glow * strength,
+      glowThreshold: glowThreshold,
+      glowRadius: glowRadius)
+  }
+
   /// Reads the frame that starts at `offset` of a Dart-built table.
   static func from(_ values: [Double], offset: Int) -> VideoEffectFrame {
     let bandCount = min(max(Int(values[offset + 8]), 0), maxBands)
@@ -173,15 +215,33 @@ public struct VideoEffectFrame: Sendable, Equatable {
 }
 
 /// One video effect: a looping table of `VideoEffectFrame`s, played back at
-/// `frameRate` from `startUs` until `endUs` (exclusive).
+/// `frameRate` from `startUs` until `endUs` (exclusive), faded in over
+/// `fadeInUs` and out over `fadeOutUs`.
 ///
 /// Mirrors the Dart `VideoEffect`, whose `frameAt` picks the same frame for the
 /// same time, so a preview and this render agree.
+///
+/// The fades span the effect's own window, from `startUs` to `fadeEndUs`.
+/// Where that is nil the window runs to the end of the video, `videoEndUs`,
+/// once `withVideoEnd(_:)` has told it; without it the effect does not fade
+/// out. A triggered effect's `endUs` is where its table ends, which can come
+/// before its window does, so the two ends are kept apart.
 public struct VideoEffectConfig: Sendable {
   let startUs: Int64?
   let endUs: Int64?
   let frameRate: Int
   let frames: [VideoEffectFrame]
+  var fadeInUs: Int64 = 0
+  var fadeOutUs: Int64 = 0
+  var fadeEndUs: Int64?
+  var videoEndUs: Int64?
+
+  /// A copy whose window runs to `videoEndUs` where it has no end of its own.
+  func withVideoEnd(_ videoEndUs: Int64) -> VideoEffectConfig {
+    var copy = self
+    copy.videoEndUs = videoEndUs
+    return copy
+  }
 
   /// The frame at `timeUs` on the composition timeline, or nil when inactive.
   func frame(atUs timeUs: Int64) -> VideoEffectFrame? {
@@ -190,7 +250,13 @@ public struct VideoEffectConfig: Sendable {
     if let endUs = endUs, timeUs >= endUs { return nil }
     let localUs = max(0, timeUs - (startUs ?? 0))
     let bucket = localUs * Int64(frameRate) / 1_000_000
-    return frames[Int(bucket % Int64(frames.count))]
+    let frame = frames[Int(bucket % Int64(frames.count))]
+    if fadeInUs <= 0 && fadeOutUs <= 0 { return frame }
+    let windowEndUs = fadeEndUs ?? videoEndUs
+    return frame.faded(
+      Self.fade(
+        atLocalUs: localUs, fadeInUs: fadeInUs, fadeOutUs: fadeOutUs,
+        windowUs: windowEndUs.map { $0 - (startUs ?? 0) }))
   }
 
   /// The combined frame of every effect active at `timeUs`.
@@ -203,10 +269,44 @@ public struct VideoEffectConfig: Sendable {
     return frame
   }
 
+  /// How far an effect's fades let it through `localUs` into its window, from
+  /// 0 (nothing) to 1 (its full strength).
+  ///
+  /// The same arithmetic, in the same order, as the Dart `videoEffectFadeAt`,
+  /// so the export fades every frame exactly as the preview does: negative
+  /// fades count as none, without a `windowUs` that has a length only
+  /// `fadeInUs` applies, fades longer than the window together shrink in
+  /// proportion until they fit it, and each fade follows a smoothstep. Exactly
+  /// 1 without fades and between them.
+  static func fade(
+    atLocalUs localUs: Int64, fadeInUs: Int64, fadeOutUs: Int64, windowUs: Int64?
+  ) -> Double {
+    var fadeIn = Double(max(0, fadeInUs))
+    var fadeOut = Double(max(0, fadeOutUs))
+    let window = windowUs.map { Double($0) }
+    if let window = window, window > 0 {
+      if fadeIn + fadeOut > window {
+        let scale = window / (fadeIn + fadeOut)
+        fadeIn *= scale
+        fadeOut *= scale
+      }
+    } else {
+      fadeOut = 0
+    }
+    if fadeIn <= 0 && fadeOut <= 0 { return 1 }
+    let t = Double(localUs)
+    var x = 1.0
+    if fadeIn > 0 { x = min(x, t / fadeIn) }
+    if fadeOut > 0, let window = window { x = min(x, (window - t) / fadeOut) }
+    x = min(max(x, 0), 1)
+    return x * x * (3 - 2 * x)
+  }
+
   /// Builds an effect from the values of a Dart-built table, or nil when the
   /// table does not have the expected layout.
   static func from(
-    values: [Double], stride: Int, frameRate: Int, startUs: Int64?, endUs: Int64?
+    values: [Double], stride: Int, frameRate: Int, startUs: Int64?, endUs: Int64?,
+    fadeInUs: Int64 = 0, fadeOutUs: Int64 = 0, fadeEndUs: Int64? = nil
   ) -> VideoEffectConfig? {
     guard stride == VideoEffectFrame.stride else { return nil }
     let count = values.count / stride
@@ -215,6 +315,9 @@ public struct VideoEffectConfig: Sendable {
       startUs: startUs,
       endUs: endUs,
       frameRate: max(1, frameRate),
-      frames: (0..<count).map { VideoEffectFrame.from(values, offset: $0 * stride) })
+      frames: (0..<count).map { VideoEffectFrame.from(values, offset: $0 * stride) },
+      fadeInUs: fadeInUs,
+      fadeOutUs: fadeOutUs,
+      fadeEndUs: fadeEndUs)
   }
 }

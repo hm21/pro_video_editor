@@ -2,6 +2,7 @@ package ch.waio.pro_video_editor.src.features.render.helpers
 
 import RENDER_TAG
 import applyChromaKey
+import resolveOpenEndedVideoEffectFades
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -399,7 +400,11 @@ class LayeredCompositionBuilder(
         // overlays on top, then the canvas presentation last.
         val compositionEffects = mutableListOf<Effect>()
         captured?.let { compositionEffects += it.compositeEffect() }
-        compositionEffects += globalVideoEffects
+        // Effects that fade without an end of their own fade over a window
+        // that runs to the end of the composition.
+        compositionEffects += resolveOpenEndedVideoEffectFades(globalVideoEffects) {
+            globalDurationUs
+        }
         // Resolve "until end" layers with an out-phase animation to the full
         // composition length so their animateOut can play (the composition has a
         // single global timeline, so this is unambiguous here).

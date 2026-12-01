@@ -1,3 +1,6 @@
+## 2.56.0
+- **FEAT**: `VideoEffect.fadeIn` and `VideoEffect.fadeOut` ease a built-in effect in and out instead of switching it on and off at full strength, the same in the preview and the export. An effect without an `endTime` fades out towards the end of the video, in `VideoEffectPreview` towards its new `videoDuration`.
+
 ## 2.55.2
 - **CHORE**: The waveform widgets import `package:flutter/widgets.dart` instead of `package:flutter/material.dart`, which Flutter deprecates after 3.47.
 

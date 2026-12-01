@@ -3152,6 +3152,106 @@ class VideoEffectTests: XCTestCase {
     XCTAssertEqual(merged.vignette, 0.7)
     XCTAssertEqual(merged.vignetteRadius, 0.4)
   }
+
+  func testFadeRisesAlongASmoothstepAndFallsBackLikeDart() {
+    // The values the Dart and Kotlin tests pin.
+    func at(_ t: Int64) -> Double {
+      VideoEffectConfig.fade(
+        atLocalUs: t, fadeInUs: 1_000_000, fadeOutUs: 2_000_000, windowUs: 4_000_000)
+    }
+    XCTAssertEqual(at(0), 0)
+    XCTAssertEqual(at(250_000), 0.15625)
+    XCTAssertEqual(at(500_000), 0.5)
+    XCTAssertEqual(at(1_000_000), 1)
+    XCTAssertEqual(at(2_000_000), 1)
+    XCTAssertEqual(at(3_000_000), 0.5)
+    XCTAssertEqual(at(4_000_000), 0)
+    XCTAssertEqual(at(-1), 0)
+
+    // 3 s and 1 s in a 2 s window shrink to 1.5 s and 0.5 s.
+    func shrunk(_ t: Int64) -> Double {
+      VideoEffectConfig.fade(
+        atLocalUs: t, fadeInUs: 3_000_000, fadeOutUs: 1_000_000, windowUs: 2_000_000)
+    }
+    XCTAssertEqual(shrunk(750_000), 0.5)
+    XCTAssertEqual(shrunk(1_750_000), 0.5)
+
+    // Without a window only the fade in applies; without fades it is exactly 1.
+    for window: Int64? in [nil, 0, -1_000] {
+      XCTAssertEqual(
+        VideoEffectConfig.fade(
+          atLocalUs: 500_000, fadeInUs: 1_000_000, fadeOutUs: 1_000_000, windowUs: window),
+        0.5)
+      XCTAssertEqual(
+        VideoEffectConfig.fade(
+          atLocalUs: 100_000_000, fadeInUs: 1_000_000, fadeOutUs: 1_000_000, windowUs: window),
+        1)
+    }
+    XCTAssertEqual(
+      VideoEffectConfig.fade(atLocalUs: 7, fadeInUs: 0, fadeOutUs: 0, windowUs: 10), 1)
+    XCTAssertEqual(
+      VideoEffectConfig.fade(atLocalUs: 0, fadeInUs: -5, fadeOutUs: 0, windowUs: 10), 1)
+  }
+
+  func testFadedScalesEveryAmountAndKeepsWhatShapesAnOperation() {
+    let frame = VideoEffectFrame(
+      pixelSize: 0.03, rgbShift: -0.01, scanlines: 0.25, scanlinePeriod: 1 / 270, noise: 0.1,
+      noiseCellSize: 1 / 540, noiseOffsetX: 17, noiseOffsetY: 120,
+      bands: [VideoEffectBand(top: 0.1, bottom: 0.2, shift: 0.05)],
+      sepia: 0.5, brightness: -0.02, invert: 0.25, flash: 0.75, vignette: 0.6,
+      vignetteRadius: 0.3, zoom: 0.2, offsetX: 0.01, offsetY: -0.02, mirrorX: 0.5,
+      mirrorY: 0.25, tiles: 2, waveAmplitude: -0.03, wavePeriod: 0.5, wavePhase: 0.4,
+      glow: 0.8, glowThreshold: 0.55, glowRadius: 0.02)
+    XCTAssertEqual(
+      frame.faded(0.5),
+      VideoEffectFrame(
+        pixelSize: 0.015, rgbShift: -0.005, scanlines: 0.125, scanlinePeriod: 1 / 270,
+        noise: 0.05, noiseCellSize: 1 / 540, noiseOffsetX: 17, noiseOffsetY: 120,
+        bands: [VideoEffectBand(top: 0.1, bottom: 0.2, shift: 0.025)],
+        sepia: 0.25, brightness: -0.01, invert: 0.125, flash: 0.375, vignette: 0.3,
+        vignetteRadius: 0.3, zoom: 0.1, offsetX: 0.005, offsetY: -0.01, mirrorX: 0.25,
+        mirrorY: 0.125, tiles: 2, waveAmplitude: -0.015, wavePeriod: 0.5, wavePhase: 0.4,
+        glow: 0.4, glowThreshold: 0.55, glowRadius: 0.02))
+    XCTAssertEqual(frame.faded(1), frame)
+    for strength in [0, -0.5, Double.nan] {
+      XCTAssertEqual(frame.faded(strength), .none)
+    }
+  }
+
+  func testFromArgumentsReadsTheFadesAndFadesEachFrameOverItsOwnWindow() {
+    let stride = VideoEffectFrame.stride
+    var values = [Double](repeating: 0, count: stride)
+    values[4] = 0.2
+    let data = values.withUnsafeBufferPointer { Data(buffer: $0) }
+    let full = VideoEffectFrame(noise: 0.2)
+    // A triggered effect's table can end before its window does.
+    let effect = VideoEffectConfig.fromArguments([
+      "startUs": 1_000_000, "endUs": 4_500_000, "frameRate": 120, "stride": stride,
+      "frames": FlutterStandardTypedData(float64: data),
+      "fadeInUs": 1_000_000, "fadeOutUs": 2_000_000, "fadeEndUs": NSNull(),
+    ])!
+
+    XCTAssertEqual(effect.frame(atUs: 1_000_000), VideoEffectFrame.none)
+    XCTAssertEqual(effect.frame(atUs: 1_500_000), full.faded(0.5))
+    // Until it knows where the video ends, the effect does not fade out.
+    XCTAssertEqual(effect.frame(atUs: 4_000_000), full)
+
+    let resolved = effect.withVideoEnd(5_000_000)
+    XCTAssertEqual(resolved.frame(atUs: 4_000_000), full.faded(0.5))
+    XCTAssertNil(resolved.frame(atUs: 4_500_000))
+
+    // An end of its own wins over the video's.
+    let ended = VideoEffectConfig(
+      startUs: 1_000_000, endUs: 3_000_000, frameRate: 24, frames: [full],
+      fadeOutUs: 2_000_000, fadeEndUs: 3_000_000
+    ).withVideoEnd(9_000_000)
+    XCTAssertEqual(ended.frame(atUs: 2_000_000), full.faded(0.5))
+
+    // Without fades a frame comes out of the table as it is.
+    let plain = VideoEffectConfig(startUs: nil, endUs: nil, frameRate: 24, frames: [full])
+      .withVideoEnd(1_000)
+    XCTAssertEqual(plain.frame(atUs: 999), full)
+  }
 }
 
 /// The limiter that keeps a volume above 1.0 from clipping the export.

@@ -542,6 +542,44 @@ void main() {
     });
   });
 
+  group('fades', () {
+    late EditorVideo midGrey;
+
+    setUpAll(() async {
+      midGrey = await videoFromImage(await solidPng(const Color(0xFF808080)));
+    });
+
+    // Without an end of its own the vignette fades out towards the end of the
+    // two-second clip, which the renderer has to work out itself.
+    testWidgets('a vignette fades in, holds and fades out towards the end of '
+        'the video', (tester) async {
+      final plain = await render(midGrey, const []);
+      final video = await render(midGrey, const [
+        VideoEffect.vignette(
+          fadeIn: Duration(milliseconds: 800),
+          fadeOut: Duration(milliseconds: 800),
+        ),
+      ]);
+
+      Future<int> cornerAt(Uint8List video, int milliseconds) async => grey(
+        pixel(await frameOf(video, Duration(milliseconds: milliseconds)), 2, 2),
+      );
+
+      final untouched = await cornerAt(plain, 1000);
+      // Nothing yet at the start.
+      expect((await cornerAt(video, 0) - untouched).abs(), lessThan(8));
+      // Halfway into the fade in, about half the darkening: the corner keeps
+      // about 37% of its grey, against none at full strength.
+      expect(
+        await cornerAt(video, 400),
+        inInclusiveRange(untouched * 0.2, untouched * 0.55),
+      );
+      expect(await cornerAt(video, 1000), lessThan(untouched * 0.1));
+      // Almost faded out again just before the end.
+      expect((await cornerAt(video, 1930) - untouched).abs(), lessThan(15));
+    });
+  });
+
   group('triggers', () {
     late EditorVideo darkGrey;
 

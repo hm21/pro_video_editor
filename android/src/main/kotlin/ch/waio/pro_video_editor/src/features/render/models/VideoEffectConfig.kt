@@ -2,6 +2,7 @@ package ch.waio.pro_video_editor.src.features.render.models
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -112,6 +113,49 @@ data class VideoEffectFrame(
         )
     }
 
+    /**
+     * This frame at [strength] of its strength, from 0, which leaves the
+     * picture unchanged, to 1, this frame as it is; how an effect fades in
+     * and out.
+     *
+     * Exactly as the Dart `VideoEffectFrame.faded`: every amount is scaled,
+     * what only shapes an operation stays, and so do the [tiles]. This frame
+     * itself from 1 up, [NONE] at 0, below and for NaN.
+     */
+    fun faded(strength: Double): VideoEffectFrame {
+        if (strength >= 1.0) return this
+        if (!(strength > 0.0)) return NONE
+        return VideoEffectFrame(
+            pixelSize = pixelSize * strength,
+            rgbShift = rgbShift * strength,
+            scanlines = scanlines * strength,
+            scanlinePeriod = scanlinePeriod,
+            noise = noise * strength,
+            noiseCellSize = noiseCellSize,
+            noiseOffsetX = noiseOffsetX,
+            noiseOffsetY = noiseOffsetY,
+            bands = bands.map { it.copy(shift = it.shift * strength) },
+            sepia = sepia * strength,
+            brightness = brightness * strength,
+            invert = invert * strength,
+            flash = flash * strength,
+            vignette = vignette * strength,
+            vignetteRadius = vignetteRadius,
+            zoom = zoom * strength,
+            offsetX = offsetX * strength,
+            offsetY = offsetY * strength,
+            mirrorX = mirrorX * strength,
+            mirrorY = mirrorY * strength,
+            tiles = tiles,
+            waveAmplitude = waveAmplitude * strength,
+            wavePeriod = wavePeriod,
+            wavePhase = wavePhase,
+            glow = glow * strength,
+            glowThreshold = glowThreshold,
+            glowRadius = glowRadius,
+        )
+    }
+
     companion object {
         /** The most bands a frame carries. */
         const val MAX_BANDS = 4
@@ -184,17 +228,47 @@ data class VideoEffectFrame(
 
 /**
  * One video effect: a looping table of [VideoEffectFrame]s, played back at
- * [frameRate] from [startUs] until [endUs] (exclusive).
+ * [frameRate] from [startUs] until [endUs] (exclusive), faded in over
+ * [fadeInUs] and out over [fadeOutUs].
  *
  * Mirrors the Dart `VideoEffect`, whose `frameAt` picks the same frame for the
  * same time, so a preview and this render agree.
+ *
+ * The fades span the effect's own window, from [startUs] to [fadeEndUs]. Where
+ * that is null the window runs to the end of the video, [videoEndUs], once
+ * [withVideoEnd] has told it; without it the effect does not fade out. A
+ * triggered effect's [endUs] is where its table ends, which can come before
+ * its window does, so the two ends are kept apart.
  */
 class VideoEffectConfig(
     val startUs: Long?,
     val endUs: Long?,
     val frameRate: Int,
     val frames: List<VideoEffectFrame>,
+    val fadeInUs: Long = 0L,
+    val fadeOutUs: Long = 0L,
+    val fadeEndUs: Long? = null,
+    val videoEndUs: Long? = null,
 ) {
+    /**
+     * Whether the effect fades and its window runs to the end of the video,
+     * which [withVideoEnd] has not told it yet.
+     */
+    val needsVideoEnd: Boolean
+        get() = (fadeInUs > 0L || fadeOutUs > 0L) && fadeEndUs == null && videoEndUs == null
+
+    /** A copy whose window runs to [videoEndUs] where it has no end of its own. */
+    fun withVideoEnd(videoEndUs: Long): VideoEffectConfig = VideoEffectConfig(
+        startUs = startUs,
+        endUs = endUs,
+        frameRate = frameRate,
+        frames = frames,
+        fadeInUs = fadeInUs,
+        fadeOutUs = fadeOutUs,
+        fadeEndUs = fadeEndUs,
+        videoEndUs = videoEndUs,
+    )
+
     /** The frame at [timeUs] on the render timeline, or null when inactive. */
     fun frameAt(timeUs: Long): VideoEffectFrame? {
         if (frames.isEmpty()) return null
@@ -202,7 +276,17 @@ class VideoEffectConfig(
         if (endUs != null && timeUs >= endUs) return null
         val localUs = max(0L, timeUs - (startUs ?: 0L))
         val bucket = localUs * frameRate / 1_000_000L
-        return frames[(bucket % frames.size).toInt()]
+        val frame = frames[(bucket % frames.size).toInt()]
+        if (fadeInUs <= 0L && fadeOutUs <= 0L) return frame
+        val windowEndUs = fadeEndUs ?: videoEndUs
+        return frame.faded(
+            fadeAt(
+                localUs = localUs,
+                fadeInUs = fadeInUs,
+                fadeOutUs = fadeOutUs,
+                windowUs = windowEndUs?.let { it - (startUs ?: 0L) },
+            )
+        )
     }
 
     companion object {
@@ -214,6 +298,37 @@ class VideoEffectConfig(
                 frame = frame.merge(next)
             }
             return frame
+        }
+
+        /**
+         * How far an effect's fades let it through [localUs] into its window,
+         * from 0 (nothing) to 1 (its full strength).
+         *
+         * The same arithmetic, in the same order, as the Dart
+         * `videoEffectFadeAt`, so the export fades every frame exactly as the
+         * preview does: negative fades count as none, without a [windowUs]
+         * that has a length only [fadeInUs] applies, fades longer than the
+         * window together shrink in proportion until they fit it, and each
+         * fade follows a smoothstep. Exactly 1 without fades and between them.
+         */
+        fun fadeAt(localUs: Long, fadeInUs: Long, fadeOutUs: Long, windowUs: Long?): Double {
+            var fadeIn = max(0L, fadeInUs).toDouble()
+            var fadeOut = max(0L, fadeOutUs).toDouble()
+            val window = windowUs?.toDouble()
+            if (window == null || window <= 0.0) {
+                fadeOut = 0.0
+            } else if (fadeIn + fadeOut > window) {
+                val scale = window / (fadeIn + fadeOut)
+                fadeIn *= scale
+                fadeOut *= scale
+            }
+            if (fadeIn <= 0.0 && fadeOut <= 0.0) return 1.0
+            val t = localUs.toDouble()
+            var x = 1.0
+            if (fadeIn > 0.0) x = min(x, t / fadeIn)
+            if (fadeOut > 0.0 && window != null) x = min(x, (window - t) / fadeOut)
+            x = min(max(x, 0.0), 1.0)
+            return x * x * (3 - 2 * x)
         }
 
         /**
@@ -235,6 +350,9 @@ class VideoEffectConfig(
                 endUs = (map["endUs"] as? Number)?.toLong(),
                 frameRate = max(1, (map["frameRate"] as? Number)?.toInt() ?: 24),
                 frames = List(count) { VideoEffectFrame.fromArray(values, it * stride) },
+                fadeInUs = (map["fadeInUs"] as? Number)?.toLong() ?: 0L,
+                fadeOutUs = (map["fadeOutUs"] as? Number)?.toLong() ?: 0L,
+                fadeEndUs = (map["fadeEndUs"] as? Number)?.toLong(),
             )
         }
     }

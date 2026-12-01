@@ -37,6 +37,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('fades an effect without an end out towards the video '
+        'duration', (tester) async {
+      const effect = VideoEffect.pixelate(fadeOut: Duration(seconds: 2));
+      Widget preview(Duration? videoDuration) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: VideoEffectPreview(
+          effects: const [effect],
+          position: position,
+          videoDuration: videoDuration,
+          child: const _Player(),
+        ),
+      );
+
+      position.value = const Duration(seconds: 4);
+      await tester.pumpWidget(preview(const Duration(seconds: 5)));
+      await tester.pumpWidget(preview(null));
+      await tester.pumpWidget(preview(const Duration(seconds: 4)));
+
+      expect(
+        effect.frameAt(
+          position.value,
+          videoDuration: const Duration(seconds: 5),
+        ),
+        const VideoEffect.pixelate().frameAt(Duration.zero).faded(0.5),
+      );
+      // At the end of the video the effect has faded out completely.
+      expect(
+        effect.frameAt(
+          position.value,
+          videoDuration: const Duration(seconds: 4),
+        ),
+        VideoEffectFrame.none,
+      );
+      expect(find.byType(_Player), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('follows a replaced position notifier', (tester) async {
       await tester.pumpWidget(build(const [VideoEffect.vhs()]));
       final replaced = _Position(const Duration(seconds: 3));

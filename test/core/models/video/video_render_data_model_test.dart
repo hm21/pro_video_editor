@@ -888,6 +888,51 @@ void main() {
       );
     });
 
+    test('toAsyncMap sends an effect\'s fades and its own end, and nothing '
+        'for an effect without fades', () async {
+      final map = await buildData(const [
+        VideoEffect.vhs(
+          startTime: Duration(seconds: 1),
+          endTime: Duration(seconds: 4),
+          fadeIn: Duration(milliseconds: 500),
+          fadeOut: Duration(seconds: 1),
+        ),
+        VideoEffect.zoomPulse(
+          fadeOut: Duration(seconds: 2),
+          triggers: [Duration(seconds: 1)],
+        ),
+        VideoEffect.pixelate(),
+      ]).toAsyncMap();
+      final sent = map['effects'] as List<Map<String, dynamic>>;
+
+      expect(sent[0]['fadeInUs'], 500000);
+      expect(sent[0]['fadeOutUs'], 1000000);
+      expect(sent[0]['fadeEndUs'], 4000000);
+      // The table, at full strength, stays as it is without fades.
+      expect(
+        sent[0]['frames'],
+        (await buildData(const [
+          VideoEffect.vhs(
+            startTime: Duration(seconds: 1),
+            endTime: Duration(seconds: 4),
+          ),
+        ]).toAsyncMap())['effects'][0]['frames'],
+      );
+
+      // A triggered effect's table ends after its hit, while its window runs
+      // on to the end of the video.
+      expect(sent[1]['endUs'], 1500000);
+      expect(sent[1]['fadeInUs'], 0);
+      expect(sent[1]['fadeOutUs'], 2000000);
+      expect(sent[1].containsKey('fadeEndUs'), isTrue);
+      expect(sent[1]['fadeEndUs'], isNull);
+
+      expect(
+        sent[2].keys,
+        unorderedEquals(['startUs', 'endUs', 'frameRate', 'stride', 'frames']),
+      );
+    });
+
     test('toAsyncMap leaves out effects at zero intensity', () async {
       final map = await buildData(const [
         VideoEffect.vhs(intensity: 0),
