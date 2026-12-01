@@ -1,5 +1,5 @@
 ## 2.56.0
-- **FEAT**: `VideoEffect.fadeIn` and `VideoEffect.fadeOut` ease a built-in effect in and out: over the first and last stretch of its window its strength rises from nothing and falls back along a smoothstep, instead of switching on and off at full strength. A fade scales how strongly each part of the effect applies, the same way in the preview and the export, so a mirror grows in from the edge, while a split screen keeps its four tiles throughout. Fades longer than the window shrink to fit it, and the hits of `triggers` fade too. An effect without an `endTime` fades out towards the end of the rendered video, and in `VideoEffectPreview` towards its new `videoDuration`. Effects without fades render and save as before.
+- **FEAT**: `VideoEffect.fadeIn` and `VideoEffect.fadeOut` ease a built-in effect in and out instead of switching it on and off at full strength, the same in the preview and the export. An effect without an `endTime` fades out towards the end of the video, in `VideoEffectPreview` towards its new `videoDuration`.
 
 ## 2.55.2
 - **CHORE**: The waveform widgets import `package:flutter/widgets.dart` instead of `package:flutter/material.dart`, which Flutter deprecates after 3.47.
