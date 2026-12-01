@@ -480,7 +480,8 @@ class VideoRenderData {
         .toList();
 
     // The native renderers get each effect as a table of frames to play back,
-    // so what an effect looks like is defined here and nowhere else.
+    // so what an effect looks like is defined here and nowhere else. Only its
+    // fades they work out per frame themselves, as the preview does.
     final effectMaps = [
       for (final effect in effects)
         if (effect.intensity > 0)
@@ -497,6 +498,7 @@ class VideoRenderData {
                   params: effect.params,
                 ),
               ),
+              ..._fadeMap(effect),
             }
           else
             ?_triggeredEffectMap(effect),
@@ -703,6 +705,30 @@ class VideoRenderData {
         steps,
         params: effect.params,
       ),
+      ..._fadeMap(effect),
+    };
+  }
+
+  /// [effect]'s fades for the native renderers, or nothing without fades, so
+  /// an effect without them is sent as it was before they existed.
+  ///
+  /// The renderers fade every frame by `VideoEffect.fadeAt`'s arithmetic over
+  /// the effect's own window: from its start to `fadeEndUs`, its `endTime`, or
+  /// to the end of the rendered video where that is `null`. A triggered
+  /// effect's `endUs` is where its table ends, which is why the end is sent
+  /// on its own.
+  static Map<String, dynamic> _fadeMap(VideoEffect effect) {
+    assert(
+      !effect.fadeIn.isNegative && !effect.fadeOut.isNegative,
+      'fadeIn and fadeOut must not be negative',
+    );
+    if (effect.fadeIn <= Duration.zero && effect.fadeOut <= Duration.zero) {
+      return const {};
+    }
+    return {
+      'fadeInUs': effect.fadeIn.inMicroseconds,
+      'fadeOutUs': effect.fadeOut.inMicroseconds,
+      'fadeEndUs': effect.endTime?.inMicroseconds,
     };
   }
 

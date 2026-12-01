@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -111,7 +112,8 @@ enum VideoEffectType {
 /// Effects move, split and replace pixels, and most of them change over time.
 /// Their animation starts at [startTime] and repeats, after at most 20
 /// seconds. With [triggers], the effect fires on given points in time
-/// instead, for example on the beats of a song.
+/// instead, for example on the beats of a song. With [fadeIn] and [fadeOut]
+/// it eases in and out instead of switching on and off at full strength.
 ///
 /// ```dart
 /// VideoRenderData(
@@ -139,6 +141,8 @@ class VideoEffect with TimeRangeMixin {
     this.endTime,
     this.triggers = const [],
     this.params = const {},
+    this.fadeIn = Duration.zero,
+    this.fadeOut = Duration.zero,
   }) : assert(
          intensity >= 0 && intensity <= 1,
          'intensity must be between 0 and 1',
@@ -151,6 +155,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.glitch,
          intensity: intensity,
@@ -158,6 +164,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.rgbSplit] effect.
@@ -167,6 +175,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.rgbSplit,
          intensity: intensity,
@@ -174,6 +184,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.vhs] effect.
@@ -183,6 +195,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.vhs,
          intensity: intensity,
@@ -190,6 +204,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.tvStatic] effect.
@@ -199,6 +215,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.tvStatic,
          intensity: intensity,
@@ -206,6 +224,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.pixelPulse] effect.
@@ -215,6 +235,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.pixelPulse,
          intensity: intensity,
@@ -222,6 +244,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.pixelate] effect.
@@ -231,6 +255,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.pixelate,
          intensity: intensity,
@@ -238,6 +264,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.oldFilm] effect.
@@ -247,6 +275,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.oldFilm,
          intensity: intensity,
@@ -254,6 +284,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.strobe] effect.
@@ -263,6 +295,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.strobe,
          intensity: intensity,
@@ -270,6 +304,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.negativeFlash] effect.
@@ -279,6 +315,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.negativeFlash,
          intensity: intensity,
@@ -286,6 +324,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.vignette] effect.
@@ -295,6 +335,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.vignette,
          intensity: intensity,
@@ -302,6 +344,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.blockGlitch] effect.
@@ -311,6 +355,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.blockGlitch,
          intensity: intensity,
@@ -318,6 +364,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.filmGrain] effect.
@@ -327,6 +375,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.filmGrain,
          intensity: intensity,
@@ -334,6 +384,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.signalInterference] effect.
@@ -343,6 +395,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.signalInterference,
          intensity: intensity,
@@ -350,6 +404,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.crt] effect.
@@ -359,6 +415,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.crt,
          intensity: intensity,
@@ -366,6 +424,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.shake] effect.
@@ -375,6 +435,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.shake,
          intensity: intensity,
@@ -382,6 +444,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.zoomPulse] effect.
@@ -391,6 +455,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.zoomPulse,
          intensity: intensity,
@@ -398,6 +464,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.mirror] effect.
@@ -407,6 +475,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.mirror,
          intensity: intensity,
@@ -414,6 +484,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.kaleidoscope] effect.
@@ -423,6 +495,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.kaleidoscope,
          intensity: intensity,
@@ -430,6 +504,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.splitScreen] effect.
@@ -439,6 +515,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.splitScreen,
          intensity: intensity,
@@ -446,6 +524,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.wave] effect.
@@ -455,6 +535,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.wave,
          intensity: intensity,
@@ -462,6 +544,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates a [VideoEffectType.glow] effect.
@@ -471,6 +555,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration> triggers = const [],
     Map<String, double> params = const {},
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
   }) : this(
          type: VideoEffectType.glow,
          intensity: intensity,
@@ -478,6 +564,8 @@ class VideoEffect with TimeRangeMixin {
          endTime: endTime,
          triggers: triggers,
          params: params,
+         fadeIn: fadeIn,
+         fadeOut: fadeOut,
        );
 
   /// Creates an effect from [toMap]'s output.
@@ -503,6 +591,10 @@ class VideoEffect with TimeRangeMixin {
           if (tryParseDouble(value) case final number? when number.isFinite)
             '$key': number,
       },
+      fadeIn: Duration(microseconds: math.max(0, safeParseInt(map['fadeIn']))),
+      fadeOut: Duration(
+        microseconds: math.max(0, safeParseInt(map['fadeOut'])),
+      ),
     );
   }
 
@@ -559,38 +651,104 @@ class VideoEffect with TimeRangeMixin {
   /// NaN and infinite values count as missing, and [toMap] leaves them out.
   final Map<String, double> params;
 
+  /// How long the effect takes to come in: over this time from [startTime]
+  /// on, its strength rises from nothing to its full [intensity] instead of
+  /// switching on at once. [Duration.zero], the default, does not fade it in.
+  ///
+  /// The strength follows a smoothstep, so it starts and settles gently. Where
+  /// [fadeIn] and [fadeOut] together last longer than the effect, both shrink
+  /// in proportion until they fit it. A fade scales the strength of every
+  /// frame the effect shows, the hits of [triggers] included, as
+  /// [VideoEffectFrame.faded] describes, the same way in the preview and the
+  /// export.
+  ///
+  /// Must not be negative; a release build treats a negative fade as none.
+  final Duration fadeIn;
+
+  /// How long the effect takes to go out: over this time before [endTime],
+  /// its strength falls from its full [intensity] to nothing instead of
+  /// switching off at once. [Duration.zero], the default, does not fade it
+  /// out. See [fadeIn].
+  ///
+  /// Without an [endTime] the effect fades out towards the end of the video:
+  /// in the export the end of the rendered video, in a preview the
+  /// `videoDuration` given to [frameAt], [resolve] or `VideoEffectPreview`.
+  /// A preview without one does not fade such an effect out.
+  ///
+  /// Must not be negative; a release build treats a negative fade as none.
+  final Duration fadeOut;
+
   /// Whether the effect applies at [position].
   bool isActiveAt(Duration position) =>
       (startTime == null || position >= startTime!) &&
       (endTime == null || position < endTime!);
 
+  /// How far [fadeIn] and [fadeOut] let the effect through at [position],
+  /// from 0 (nothing) to 1 (its full strength). Exactly 1 without fades and
+  /// between them.
+  ///
+  /// [videoDuration] is where the video ends, on the same timeline as
+  /// [position]; an effect without an [endTime] fades out towards it, and
+  /// without it does not fade out. Does not check whether the effect is
+  /// active at [position]; see [isActiveAt].
+  double fadeAt(Duration position, {Duration? videoDuration}) {
+    assert(
+      !fadeIn.isNegative && !fadeOut.isNegative,
+      'fadeIn and fadeOut must not be negative',
+    );
+    final start = startTime ?? Duration.zero;
+    final end = endTime ?? videoDuration;
+    return videoEffectFadeAt(
+      (position - start).inMicroseconds,
+      fadeInUs: fadeIn.inMicroseconds,
+      fadeOutUs: fadeOut.inMicroseconds,
+      windowUs: end == null ? null : (end - start).inMicroseconds,
+    );
+  }
+
   /// The pixel operations the effect applies at [position], or
   /// [VideoEffectFrame.none] where it is not active.
-  VideoEffectFrame frameAt(Duration position) {
+  ///
+  /// [videoDuration] is where the video ends; only an effect without an
+  /// [endTime] that has a [fadeOut] needs it. See [fadeAt].
+  VideoEffectFrame frameAt(Duration position, {Duration? videoDuration}) {
     if (!isActiveAt(position)) return VideoEffectFrame.none;
+    final strength = fadeAt(position, videoDuration: videoDuration);
+    if (!(strength > 0)) return VideoEffectFrame.none;
     final start = startTime ?? Duration.zero;
+    final VideoEffectFrame frame;
     if (triggers.isNotEmpty) {
-      return videoEffectTriggeredFrameFor(
+      frame = videoEffectTriggeredFrameFor(
         type,
         intensity,
         videoEffectTriggerSteps(triggers, start: start, end: endTime),
         videoEffectTriggerStepOf(position - start),
         params: params,
       );
+    } else {
+      final bucket = videoEffectBucketOf(
+        type,
+        position - start,
+        params: params,
+      );
+      frame = videoEffectFrameFor(type, intensity, bucket, params: params);
     }
-    final bucket = videoEffectBucketOf(type, position - start, params: params);
-    return videoEffectFrameFor(type, intensity, bucket, params: params);
+    return frame.faded(strength);
   }
 
   /// The combined pixel operations of every effect in [effects] that is
-  /// active at [position]. See [VideoEffectFrame.merge].
+  /// active at [position]. See [VideoEffectFrame.merge], and [frameAt] for
+  /// [videoDuration].
   static VideoEffectFrame resolve(
     List<VideoEffect> effects,
-    Duration position,
-  ) {
+    Duration position, {
+    Duration? videoDuration,
+  }) {
     var frame = VideoEffectFrame.none;
     for (final effect in effects) {
-      frame = frame.merge(effect.frameAt(position));
+      frame = frame.merge(
+        effect.frameAt(position, videoDuration: videoDuration),
+      );
     }
     return frame;
   }
@@ -603,6 +761,8 @@ class VideoEffect with TimeRangeMixin {
     Duration? endTime,
     List<Duration>? triggers,
     Map<String, double>? params,
+    Duration? fadeIn,
+    Duration? fadeOut,
   }) {
     return VideoEffect(
       type: type ?? this.type,
@@ -611,13 +771,16 @@ class VideoEffect with TimeRangeMixin {
       endTime: endTime ?? this.endTime,
       triggers: triggers ?? this.triggers,
       params: params ?? this.params,
+      fadeIn: fadeIn ?? this.fadeIn,
+      fadeOut: fadeOut ?? this.fadeOut,
     );
   }
 
   /// Converts the effect into a map, for saving it.
   ///
   /// [params] that are NaN or infinite are left out: JSON cannot hold them,
-  /// and the effect ignores them anyway.
+  /// and the effect ignores them anyway. So are fades of zero, so an effect
+  /// without fades saves as it did before they existed.
   Map<String, dynamic> toMap() {
     final finiteParams = {
       for (final MapEntry(:key, :value) in params.entries)
@@ -631,6 +794,8 @@ class VideoEffect with TimeRangeMixin {
       if (triggers.isNotEmpty)
         'triggers': [for (final trigger in triggers) trigger.inMicroseconds],
       if (finiteParams.isNotEmpty) 'params': finiteParams,
+      if (fadeIn > Duration.zero) 'fadeIn': fadeIn.inMicroseconds,
+      if (fadeOut > Duration.zero) 'fadeOut': fadeOut.inMicroseconds,
     };
   }
 
@@ -645,7 +810,9 @@ class VideoEffect with TimeRangeMixin {
       other.startTime == startTime &&
       other.endTime == endTime &&
       listEquals(other.triggers, triggers) &&
-      mapEquals(other.params, params);
+      mapEquals(other.params, params) &&
+      other.fadeIn == fadeIn &&
+      other.fadeOut == fadeOut;
 
   @override
   int get hashCode => Object.hash(
@@ -657,13 +824,15 @@ class VideoEffect with TimeRangeMixin {
     Object.hashAllUnordered(
       params.entries.map((entry) => Object.hash(entry.key, entry.value)),
     ),
+    fadeIn,
+    fadeOut,
   );
 
   @override
   String toString() =>
       'VideoEffect(type: ${type.name}, intensity: $intensity, '
       'startTime: $startTime, endTime: $endTime, triggers: $triggers, '
-      'params: $params)';
+      'params: $params, fadeIn: $fadeIn, fadeOut: $fadeOut)';
 }
 
 /// The names of the [VideoEffect.params] the effects read, each with the

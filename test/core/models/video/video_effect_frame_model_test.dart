@@ -244,5 +244,67 @@ void main() {
         expect(four.merge(frame).bands, four.bands);
       });
     });
+
+    group('faded', () {
+      test('scales every amount and keeps what shapes an operation', () {
+        expect(
+          frame.faded(0.5),
+          const VideoEffectFrame(
+            pixelSize: 0.015,
+            rgbShift: -0.005,
+            scanlines: 0.125,
+            scanlinePeriod: 1 / 270,
+            noise: 0.05,
+            noiseCellSize: 1 / 540,
+            noiseOffsetX: 17,
+            noiseOffsetY: 120,
+            bands: [
+              VideoEffectBand(top: 0.1, bottom: 0.2, shift: 0.025),
+              VideoEffectBand(top: 0.5, bottom: 0.7, shift: -0.05),
+            ],
+            sepia: 0.25,
+            brightness: -0.01,
+            invert: 0.125,
+            flash: 0.375,
+            vignette: 0.3,
+            vignetteRadius: 0.3,
+            zoom: 0.1,
+            offsetX: 0.005,
+            offsetY: -0.01,
+            mirrorX: 0.25,
+            mirrorY: 0.125,
+            tiles: 2,
+            waveAmplitude: -0.015,
+            wavePeriod: 0.5,
+            wavePhase: 0.4,
+            glow: 0.4,
+            glowThreshold: 0.55,
+            glowRadius: 0.02,
+          ),
+        );
+      });
+
+      test('returns the frame itself from full strength up', () {
+        expect(identical(frame.faded(1), frame), isTrue);
+        expect(identical(frame.faded(1.5), frame), isTrue);
+      });
+
+      test(
+        'leaves the picture unchanged at no strength, below and for NaN',
+        () {
+          for (final strength in [0.0, -0.5, double.nan]) {
+            expect(frame.faded(strength), VideoEffectFrame.none);
+          }
+        },
+      );
+
+      test('keeps the tiles, which have no in-between', () {
+        const split = VideoEffectFrame(tiles: 2, zoom: 0.4);
+        final faded = split.faded(0.25);
+        expect(faded.tiles, 2);
+        expect(faded.zoom, 0.1);
+        expect(faded.isIdentity, isFalse);
+      });
+    });
   });
 }

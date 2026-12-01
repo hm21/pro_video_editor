@@ -461,7 +461,10 @@ extension VideoEffectConfig {
       stride: (args["stride"] as? NSNumber)?.intValue ?? 0,
       frameRate: (args["frameRate"] as? NSNumber)?.intValue ?? 24,
       startUs: (args["startUs"] as? NSNumber)?.int64Value,
-      endUs: (args["endUs"] as? NSNumber)?.int64Value)
+      endUs: (args["endUs"] as? NSNumber)?.int64Value,
+      fadeInUs: (args["fadeInUs"] as? NSNumber)?.int64Value ?? 0,
+      fadeOutUs: (args["fadeOutUs"] as? NSNumber)?.int64Value ?? 0,
+      fadeEndUs: (args["fadeEndUs"] as? NSNumber)?.int64Value)
   }
 }
 

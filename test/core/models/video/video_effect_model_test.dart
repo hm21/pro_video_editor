@@ -104,6 +104,36 @@ void main() {
         expect(VideoEffect.fromJson(effect.toJson()), effect);
       });
 
+      test('toMap and fromMap round-trip the fades, and leave out none', () {
+        const faded = VideoEffect.vhs(
+          fadeIn: Duration(milliseconds: 400),
+          fadeOut: Duration(seconds: 1),
+        );
+        expect(faded.toMap()['fadeIn'], 400000);
+        expect(faded.toMap()['fadeOut'], 1000000);
+        expect(VideoEffect.fromMap(faded.toMap()), faded);
+        expect(VideoEffect.fromJson(faded.toJson()), faded);
+
+        const fadesIn = VideoEffect.vhs(fadeIn: Duration(seconds: 1));
+        expect(fadesIn.toMap().containsKey('fadeOut'), isFalse);
+        expect(VideoEffect.fromMap(fadesIn.toMap()), fadesIn);
+        // An effect without fades saves as it did before they existed.
+        expect(
+          const VideoEffect.vhs().toMap().keys,
+          unorderedEquals(['type', 'intensity', 'startTime', 'endTime']),
+        );
+      });
+
+      test('fromMap reads a negative fade as none', () {
+        final restored = VideoEffect.fromMap({
+          'type': 'glitch',
+          'fadeIn': -5,
+          'fadeOut': '250000',
+        });
+        expect(restored.fadeIn, Duration.zero);
+        expect(restored.fadeOut, const Duration(milliseconds: 250));
+      });
+
       test('fromMap clamps an out-of-range intensity', () {
         final restored = VideoEffect.fromMap({
           'type': 'glitch',
@@ -130,6 +160,29 @@ void main() {
           effect.copyWith(triggers: const [Duration(seconds: 2)]).triggers,
           const [Duration(seconds: 2)],
         );
+        expect(copy.fadeIn, Duration.zero);
+        final faded = effect.copyWith(
+          fadeIn: const Duration(seconds: 1),
+          fadeOut: const Duration(seconds: 2),
+        );
+        expect(faded.fadeIn, const Duration(seconds: 1));
+        expect(faded.fadeOut, const Duration(seconds: 2));
+        expect(faded.copyWith().fadeOut, const Duration(seconds: 2));
+      });
+
+      test('equality and the hash code see the fades', () {
+        const faded = VideoEffect.vhs(fadeIn: Duration(seconds: 1));
+        expect(faded, const VideoEffect.vhs(fadeIn: Duration(seconds: 1)));
+        expect(
+          faded.hashCode,
+          const VideoEffect.vhs(fadeIn: Duration(seconds: 1)).hashCode,
+        );
+        expect(faded, isNot(const VideoEffect.vhs()));
+        expect(
+          faded,
+          isNot(const VideoEffect.vhs(fadeOut: Duration(seconds: 1))),
+        );
+        expect(faded.toString(), contains('fadeIn: 0:00:01.000000'));
       });
     });
 
@@ -1291,6 +1344,201 @@ void main() {
           'params': {'radius': 2, 'threshold': '0.8', 'broken': 'x'},
         });
         expect(effect.params, {'radius': 2.0, 'threshold': 0.8});
+      });
+    });
+
+    group('fades', () {
+      double fade(
+        int localUs, {
+        int fadeIn = 0,
+        int fadeOut = 0,
+        int? window,
+      }) => videoEffectFadeAt(
+        localUs,
+        fadeInUs: fadeIn,
+        fadeOutUs: fadeOut,
+        windowUs: window,
+      );
+
+      test('are exactly 1 without fades, wherever the effect is', () {
+        for (final t in [-5, 0, 300, 10000000]) {
+          expect(fade(t), 1);
+          expect(fade(t, window: 1000), 1);
+        }
+      });
+
+      test('rise from nothing to full along a smoothstep and fall back', () {
+        const window = 4000000;
+        double at(int t) =>
+            fade(t, fadeIn: 1000000, fadeOut: 2000000, window: window);
+        expect(at(0), 0);
+        expect(at(250000), 0.15625);
+        expect(at(500000), 0.5);
+        expect(at(1000000), 1);
+        // Exactly full between the fades.
+        expect(at(1500000), 1);
+        expect(at(2000000), 1);
+        expect(at(3000000), 0.5);
+        expect(at(window), 0);
+        // Outside the window there is nothing to let through.
+        expect(at(-1), 0);
+        expect(at(window + 1), 0);
+      });
+
+      test('shrink in proportion when together longer than the window', () {
+        // 3 s and 1 s in a 2 s window: 1.5 s and 0.5 s.
+        double at(int t) =>
+            fade(t, fadeIn: 3000000, fadeOut: 1000000, window: 2000000);
+        expect(at(750000), 0.5);
+        expect(at(1500000), 1);
+        expect(at(1750000), 0.5);
+        expect(at(2000000), 0);
+      });
+
+      test('only fade in without a window that has a length', () {
+        for (final window in [null, 0, -1000]) {
+          double at(int t) =>
+              fade(t, fadeIn: 1000000, fadeOut: 1000000, window: window);
+          expect(at(500000), 0.5);
+          expect(at(1000000), 1);
+          expect(at(100000000), 1);
+          expect(fade(5, fadeOut: 1000, window: window), 1);
+        }
+      });
+
+      test('count a negative fade as none', () {
+        expect(fade(0, fadeIn: -1000000, window: 2000000), 1);
+        expect(fade(2000000, fadeOut: -1000000, window: 2000000), 1);
+      });
+
+      group('on an effect', () {
+        const effect = VideoEffect.vhs(
+          intensity: 0.8,
+          startTime: Duration(seconds: 2),
+          endTime: Duration(seconds: 6),
+          fadeIn: Duration(seconds: 1),
+          fadeOut: Duration(seconds: 2),
+        );
+        const unfaded = VideoEffect.vhs(
+          intensity: 0.8,
+          startTime: Duration(seconds: 2),
+          endTime: Duration(seconds: 6),
+        );
+
+        test('count from the effect start over its own window', () {
+          expect(effect.fadeAt(const Duration(seconds: 2)), 0);
+          expect(effect.fadeAt(const Duration(milliseconds: 2500)), 0.5);
+          expect(effect.fadeAt(const Duration(seconds: 3)), 1);
+          expect(effect.fadeAt(const Duration(seconds: 5)), 0.5);
+        });
+
+        test('show nothing at the edges of the window', () {
+          expect(
+            effect.frameAt(const Duration(seconds: 2)),
+            VideoEffectFrame.none,
+          );
+          expect(
+            effect.frameAt(const Duration(microseconds: 5999999)).noise,
+            lessThan(1e-10),
+          );
+        });
+
+        test('scale every frame by how far they let the effect through', () {
+          for (final ms in [2100, 2500, 2999, 4100, 5000, 5900]) {
+            final position = Duration(milliseconds: ms);
+            expect(
+              effect.frameAt(position),
+              unfaded.frameAt(position).faded(effect.fadeAt(position)),
+              reason: '$ms ms',
+            );
+          }
+        });
+
+        test('leave the frames between them exactly as they are', () {
+          for (final ms in [3000, 3500, 4000]) {
+            final position = Duration(milliseconds: ms);
+            expect(effect.frameAt(position), unfaded.frameAt(position));
+          }
+        });
+
+        test('change smoothly within one bucket', () {
+          // Both fall in the same 1/24 s bucket, but further into the fade.
+          final early = effect.frameAt(const Duration(microseconds: 2500000));
+          final late = effect.frameAt(const Duration(microseconds: 2520000));
+          expect(late.noise, greaterThan(early.noise));
+          expect(late.noiseOffsetX, early.noiseOffsetX);
+        });
+
+        test('fade the hits of triggers too', () {
+          const triggered = VideoEffect.zoomPulse(
+            startTime: Duration(seconds: 1),
+            endTime: Duration(seconds: 3),
+            fadeIn: Duration(seconds: 1),
+            triggers: [Duration(milliseconds: 1500), Duration(seconds: 2)],
+          );
+          const full = VideoEffect.zoomPulse(
+            startTime: Duration(seconds: 1),
+            endTime: Duration(seconds: 3),
+            triggers: [Duration(milliseconds: 1500), Duration(seconds: 2)],
+          );
+          const position = Duration(milliseconds: 1500);
+          expect(triggered.fadeAt(position), 0.5);
+          expect(
+            triggered.frameAt(position).zoom,
+            closeTo(full.frameAt(position).zoom / 2, 1e-12),
+          );
+          expect(
+            triggered.frameAt(const Duration(seconds: 2)),
+            full.frameAt(const Duration(seconds: 2)),
+          );
+        });
+      });
+
+      test('without an end fade out towards the video duration, and only '
+          'with it', () {
+        const effect = VideoEffect.pixelate(
+          startTime: Duration(seconds: 1),
+          fadeOut: Duration(seconds: 2),
+        );
+        const videoDuration = Duration(seconds: 5);
+        const position = Duration(seconds: 4);
+        expect(effect.fadeAt(position, videoDuration: videoDuration), 0.5);
+        expect(
+          effect.frameAt(position, videoDuration: videoDuration).pixelSize,
+          closeTo(0.025, 1e-12),
+        );
+        expect(effect.fadeAt(position), 1);
+        expect(effect.frameAt(position).pixelSize, closeTo(0.05, 1e-12));
+        expect(
+          VideoEffect.resolve(
+            const [effect],
+            position,
+            videoDuration: videoDuration,
+          ),
+          effect.frameAt(position, videoDuration: videoDuration),
+        );
+        // An end of its own wins over the video's.
+        expect(
+          effect
+              .copyWith(endTime: const Duration(seconds: 3))
+              .fadeAt(const Duration(seconds: 2), videoDuration: videoDuration),
+          0.5,
+        );
+      });
+
+      test('assert that they are not negative', () {
+        expect(
+          () => const VideoEffect.vhs(
+            fadeIn: Duration(seconds: -1),
+          ).frameAt(Duration.zero),
+          throwsA(isA<AssertionError>()),
+        );
+        expect(
+          () => const VideoEffect.vhs(
+            fadeOut: Duration(seconds: -1),
+          ).fadeAt(Duration.zero),
+          throwsA(isA<AssertionError>()),
+        );
       });
     });
 

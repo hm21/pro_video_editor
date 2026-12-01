@@ -408,6 +408,63 @@ class VideoEffectFrame {
     );
   }
 
+  /// This frame at [strength] of its strength, from 0, which leaves the
+  /// picture unchanged, to 1, this frame as it is; how a `VideoEffect` fades
+  /// in and out.
+  ///
+  /// Every amount is scaled by [strength]: the pixelation, the channel shift,
+  /// the scanlines, the noise, the bands' shifts, the tones, the vignette, the
+  /// zoom and offsets, the mirrors, the wave's amplitude and the glow. What
+  /// only shapes an operation stays as it is: the scanline period, the noise
+  /// cells and offsets, where the bands lie, the vignette's radius, the wave's
+  /// period and phase, and the glow's threshold and radius. A mirror thus
+  /// grows from the frame's edge. [tiles] have no in-between and stay as they
+  /// are.
+  ///
+  /// Returns this frame itself from 1 up, and [none] at 0, below and for NaN.
+  /// The native renderers fade a frame the same way, so a faded preview and
+  /// export agree.
+  VideoEffectFrame faded(double strength) {
+    if (strength >= 1) return this;
+    if (!(strength > 0)) return none;
+    return VideoEffectFrame(
+      pixelSize: pixelSize * strength,
+      rgbShift: rgbShift * strength,
+      scanlines: scanlines * strength,
+      scanlinePeriod: scanlinePeriod,
+      noise: noise * strength,
+      noiseCellSize: noiseCellSize,
+      noiseOffsetX: noiseOffsetX,
+      noiseOffsetY: noiseOffsetY,
+      bands: [
+        for (final band in bands)
+          VideoEffectBand(
+            top: band.top,
+            bottom: band.bottom,
+            shift: band.shift * strength,
+          ),
+      ],
+      sepia: sepia * strength,
+      brightness: brightness * strength,
+      invert: invert * strength,
+      flash: flash * strength,
+      vignette: vignette * strength,
+      vignetteRadius: vignetteRadius,
+      zoom: zoom * strength,
+      offsetX: offsetX * strength,
+      offsetY: offsetY * strength,
+      mirrorX: mirrorX * strength,
+      mirrorY: mirrorY * strength,
+      tiles: tiles,
+      waveAmplitude: waveAmplitude * strength,
+      wavePeriod: wavePeriod,
+      wavePhase: wavePhase,
+      glow: glow * strength,
+      glowThreshold: glowThreshold,
+      glowRadius: glowRadius,
+    );
+  }
+
   /// The flat layout the native renderers read, [stride] values long.
   ///
   /// `pixelSize, rgbShift, scanlines, scanlinePeriod, noise, noiseCellSize,

@@ -409,7 +409,11 @@ class RenderVideo {
           // area before the color filter's CIColorCube, which takes its alpha
           // from its own cube and would otherwise silently un-key the frame.
           applyChromaKey(config: &effectsConfig, windows: chromaKeyWindows)
-          applyVideoEffects(config: &effectsConfig, effects: workingConfig.effects)
+          // An effect that fades without an end of its own fades over a
+          // window that runs to the end of what the export keeps.
+          applyVideoEffects(
+            config: &effectsConfig, effects: workingConfig.effects,
+            videoEndUs: compositionTimeUs(trimRange?.end ?? composition.duration))
           applyColorMatrix(
             config: &effectsConfig,
             filters: workingConfig.colorFilters)

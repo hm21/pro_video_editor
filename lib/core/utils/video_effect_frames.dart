@@ -58,6 +58,44 @@ int videoEffectBucketOf(
   return bucket % videoEffectCycleLengthOf(type, params: params);
 }
 
+/// How far an effect's fades let it through [localUs] into its window, from
+/// 0 (nothing) to 1 (its full strength); see `VideoEffect.fadeIn`.
+///
+/// [localUs] counts from the window's start, [fadeInUs] and [fadeOutUs] are
+/// the fades and [windowUs] is the window's length, all in microseconds.
+/// Negative fades count as none. Without a window that has a length, there is
+/// no end to fade out towards, so only [fadeInUs] applies. Fades longer than
+/// the window together shrink in proportion until they fit it. Each fade
+/// follows a smoothstep, `x * x * (3 - 2 * x)`.
+///
+/// Exactly 1 without fades and between them. The native renderers run the
+/// same arithmetic in the same order, so the export fades every frame as the
+/// preview does.
+double videoEffectFadeAt(
+  int localUs, {
+  int fadeInUs = 0,
+  int fadeOutUs = 0,
+  int? windowUs,
+}) {
+  var fadeIn = math.max(0, fadeInUs).toDouble();
+  var fadeOut = math.max(0, fadeOutUs).toDouble();
+  final window = windowUs?.toDouble();
+  if (window == null || window <= 0) {
+    fadeOut = 0;
+  } else if (fadeIn + fadeOut > window) {
+    final scale = window / (fadeIn + fadeOut);
+    fadeIn *= scale;
+    fadeOut *= scale;
+  }
+  if (fadeIn <= 0 && fadeOut <= 0) return 1;
+  final t = localUs.toDouble();
+  var x = 1.0;
+  if (fadeIn > 0) x = math.min(x, t / fadeIn);
+  if (fadeOut > 0) x = math.min(x, (window! - t) / fadeOut);
+  x = math.min(math.max(x, 0.0), 1.0);
+  return x * x * (3 - 2 * x);
+}
+
 /// Steps a second on which a triggered effect's hits start.
 ///
 /// Every trigger lands on the nearest step, and the native renderers look a

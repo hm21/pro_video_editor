@@ -5,8 +5,14 @@ import Foundation
 /// Stores the render's video effects (glitch, VHS, old film, …) on the
 /// compositor config. The compositor picks each frame's operations by its
 /// composition time and applies them right before the color filters.
-func applyVideoEffects(config: inout VideoCompositorConfig, effects: [VideoEffectConfig]) {
-  config.videoEffects = effects
+///
+/// `videoEndUs` is where the rendered video ends, in composition time: an
+/// effect that fades without an end of its own fades over a window that runs
+/// up to it.
+func applyVideoEffects(
+  config: inout VideoCompositorConfig, effects: [VideoEffectConfig], videoEndUs: Int64
+) {
+  config.videoEffects = effects.map { $0.withVideoEnd(videoEndUs) }
 }
 
 /// Rounds a fraction of `size` to whole pixels: `floor(fraction * size + 0.5)`.

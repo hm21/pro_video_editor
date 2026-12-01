@@ -22,3 +22,22 @@ fun applyVideoEffects(
     Log.d(RENDER_TAG, "Applying ${effects.size} video effect(s)")
     videoEffects += VideoEffectGlEffect(effects)
 }
+
+/**
+ * [effects] with every video effect that fades without an end of its own told
+ * where the rendered video ends, so its window, and with it its fade out,
+ * ends there, as it does in the preview.
+ *
+ * [videoEndUs] gives that end on the timeline the effects see, and is only
+ * asked for when an effect needs it, since working it out can read every
+ * clip's metadata. Every other effect is returned as it is.
+ */
+@UnstableApi
+fun resolveOpenEndedVideoEffectFades(effects: List<Effect>, videoEndUs: () -> Long): List<Effect> {
+    if (effects.none { it is VideoEffectGlEffect && it.needsVideoEnd }) return effects
+    val endUs = videoEndUs()
+    Log.d(RENDER_TAG, "Video effects fade towards the end of the video at $endUs us")
+    return effects.map {
+        if (it is VideoEffectGlEffect && it.needsVideoEnd) it.withVideoEnd(endUs) else it
+    }
+}

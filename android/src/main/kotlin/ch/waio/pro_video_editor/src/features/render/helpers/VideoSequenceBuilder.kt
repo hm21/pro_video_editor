@@ -4,6 +4,7 @@ import RENDER_TAG
 import android.content.Context
 import applyChromaKey
 import applyScale
+import resolveOpenEndedVideoEffectFades
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -383,6 +384,11 @@ class VideoSequenceBuilder(
                 timedImageLayers, clipOutputDurationUs(timelineClips[0])
             )
         }
+
+        // Effects that fade without an end of their own fade over a window
+        // that runs to the end of the rendered video, which their frames'
+        // times run up to.
+        videoEffects = resolveOpenEndedVideoEffectFades(videoEffects) { calculateTotalDuration() }
 
         // Prepare normalized audio effects with channel mixing if needed
         val normalizedAudioEffects = if (needsAudioNormalization) {
