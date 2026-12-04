@@ -62,6 +62,7 @@ internal enum BitrateCapPolicy {
       config.scaleY == nil || config.scaleY == 1.0,
       config.outputWidth == nil, config.outputHeight == nil,
       config.maxFrameRate == nil,
+      config.constantFrameRate == nil,
       config.playbackSpeed == nil || config.playbackSpeed == 1.0,
       config.blur == nil || config.blur == 0,
       config.chromaKey == nil,

@@ -1018,6 +1018,26 @@ StreamBuilder<ProgressModel>(
 )
 ```
 
+#### Constant frame rate
+
+Set `constantFrameRate` on `VideoRenderData` to put every exported frame on a
+fixed grid, one frame each `1 / constantFrameRate` seconds from the start. Each
+frame shows the last source frame that starts before the next one does, and a
+frame the source lacks repeats the one before it. Use it when layers or effects
+are timed to single frames: Android cameras record at a variable frame rate,
+which the export otherwise keeps, so a layer shown for one frame could fall
+between two. iOS and macOS already render on a grid of 30 fps, or the source's
+frame rate if higher. It cannot be combined with `maxFrameRate` or
+`preserveSourceFrameTiming`, and is ignored on Web, Windows and Linux.
+
+```dart
+VideoRenderData(
+  videoSegments: [VideoSegment(video: video)],
+  imageLayers: drawingFrames,
+  constantFrameRate: 30,
+);
+```
+
 #### Preserve source frame timing
 
 For an iOS/macOS effect that must retain every source picture and its timing,
@@ -1026,7 +1046,7 @@ track's presentation times instead of rounding the source onto the renderer's
 fixed frame clock, including for fractional and variable frame rates.
 
 Use one forward `videoSegments` entry at its original speed and leave
-`maxFrameRate` unset. Layered compositions, multiple segments, transitions,
+`maxFrameRate` and `constantFrameRate` unset. Layered compositions, multiple segments, transitions,
 reverse playback, speed changes, speed ramps and frame-rate caps fail the render
 when this mode is enabled.
 The option defaults to false and is ignored on other platforms.

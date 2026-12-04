@@ -809,6 +809,12 @@ data class RenderConfig(
     val bitrate: Int? = null,
     /** Upper limit for the output frame rate (fps). Null = keep source fps. */
     val maxFrameRate: Int? = null,
+    /**
+     * Output frame rate (fps) every frame is put on a grid of; see
+     * `ConstantFrameRateGlEffect`. Null = keep the source's frame times.
+     * Exclusive with [maxFrameRate].
+     */
+    val constantFrameRate: Int? = null,
     val enableAudio: Boolean = true,
     val playbackSpeed: Float? = null,
     val colorFilters: List<ColorFilterConfig> = emptyList(),
@@ -974,6 +980,7 @@ data class RenderConfig(
                 outputHeight = call.argument<Number>("outputHeight")?.toInt(),
                 bitrate = call.argument<Number>("bitrate")?.toInt(),
                 maxFrameRate = call.argument<Number>("maxFrameRate")?.toInt(),
+                constantFrameRate = call.argument<Number>("constantFrameRate")?.toInt(),
                 enableAudio = call.argument<Boolean>("enableAudio") ?: true,
                 playbackSpeed = call.argument<Number>("playbackSpeed")?.toFloat(),
                 colorFilters = colorFilters,

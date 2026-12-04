@@ -95,7 +95,8 @@ class RenderVideo {
             $0.reverseVideo || $0.transition != nil || $0.changesSpeed
           }
           if config.composition != nil || config.videoClips.count != 1
-            || config.maxFrameRate != nil || changesTiming || (config.playbackSpeed ?? 1) != 1
+            || config.maxFrameRate != nil || config.constantFrameRate != nil || changesTiming
+            || (config.playbackSpeed ?? 1) != 1
           {
             onError(
               NSError(
@@ -103,7 +104,8 @@ class RenderVideo {
                 userInfo: [
                   NSLocalizedDescriptionKey:
                     "Source frame timing requires one forward video segment at original speed, "
-                    + "without transitions, a layered composition or a frame-rate cap"
+                    + "without transitions, a layered composition, a frame-rate cap "
+                    + "or a constant frame rate"
                 ]))
             return
           }
@@ -468,11 +470,15 @@ class RenderVideo {
             effectsConfig.outputResolution = target
           }
 
-          // Cap the output frame rate when a maximum was requested. The
-          // builders derive frameDuration from the source fps; lower the rate
-          // only when it exceeds the cap, so a slower source is left untouched.
+          // A constant frame rate sets the composition's clock outright.
+          // Otherwise cap the output frame rate when a maximum was requested.
+          // The builders derive frameDuration from the source fps; lower the
+          // rate only when it exceeds the cap, so a slower source is left
+          // untouched.
           var outputFrameDuration = videoCompConfig.frameDuration
-          if let maxFps = workingConfig.maxFrameRate, maxFps > 0 {
+          if let fps = workingConfig.constantFrameRate, fps > 0 {
+            outputFrameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+          } else if let maxFps = workingConfig.maxFrameRate, maxFps > 0 {
             let current = outputFrameDuration
             let currentFps =
               current.value > 0 && current.timescale > 0

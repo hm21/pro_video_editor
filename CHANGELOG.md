@@ -1,3 +1,7 @@
+## 2.57.0
+- **FEAT**: `VideoRenderData.constantFrameRate` puts every exported frame on the grid of a frame rate, one frame each `1 / constantFrameRate` s from the start, whatever the source's own frame times. Each frame shows the last source frame that starts before the next one does, and a frame the source lacks repeats the one before it. Android cameras record at a variable frame rate, up to 12 ms off the grid and down to 10 fps in low light, and the Android export kept those times, so a layer shown for a single frame of the grid could land on no frame or on two.
+- **FIX**(iOS, macOS): On an exported frame that no new source frame starts in, layers, color filters, effects and keyframes now show as they are at that frame's time. AVFoundation put out the frame before it again, so a layer shown for that frame alone was missing and one that ended there stayed a frame too long. It happened wherever the export runs faster than the source, such as a 24 fps clip at 30 fps or a camera's dropped frames.
+
 ## 2.56.1
 - **FIX**(android): Static image layers in a row are drawn by one overlay even when their time ranges differ, so a drawing animated frame by frame no longer costs an effect and two textures of the whole frame per range. 180 one-frame layers on a 6-second clip rendered in 5.2 s instead of 11.4 s, and the app's memory peaked at 1.8 GB instead of 6.4 GB.
 
