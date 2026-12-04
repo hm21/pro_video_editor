@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedChangingAudioProcessor
+import androidx.media3.common.util.SpeedProviderUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
@@ -390,6 +391,18 @@ class VideoSequenceBuilder(
         // times run up to.
         videoEffects = resolveOpenEndedVideoEffectFades(videoEffects) { calculateTotalDuration() }
 
+        // A constant frame rate holds each clip's last frame up to the clip's
+        // end, which only the clips tell: where Media3 starts the next one.
+        val constantFrameRates = videoEffects.filterIsInstance<ConstantFrameRateGlEffect>()
+        if (constantFrameRates.isNotEmpty()) {
+            var endUs = 0L
+            val clipEndsUs = timelineClips.map { clip ->
+                endUs += clipPlayedOutputUs(clip)
+                endUs
+            }
+            constantFrameRates.forEach { it.setStreamEnds(clipEndsUs) }
+        }
+
         // Prepare normalized audio effects with channel mixing if needed
         val normalizedAudioEffects = if (needsAudioNormalization) {
             Log.d(RENDER_TAG, "Adding ChannelMixingAudioProcessor to normalize audio to stereo")
@@ -497,6 +510,45 @@ class VideoSequenceBuilder(
     private fun clipSourceDurationUs(clip: VideoClip): Long {
         val endUs = clip.endUs ?: mediaInfoExtractor.getVideoDuration(clip.inputPath)
         return (endUs - (clip.startUs ?: 0L)).coerceAtLeast(0L)
+    }
+
+    /**
+     * How long Media3 plays a clip from its source, before any speed change
+     * (microseconds): up to its end, or else to the end of its longest track,
+     * and never past that. A clip whose audio runs past its video takes that
+     * long: the next clip only starts after the audio.
+     */
+    private fun clipPlayedDurationUs(clip: VideoClip): Long {
+        val fileUs = mediaInfoExtractor.getMediaDuration(clip.inputPath)
+        if (fileUs <= 0L) return clipSourceDurationUs(clip)
+        val endUs = clip.endUs?.coerceAtMost(fileUs) ?: fileUs
+        return (endUs - (clip.startUs ?: 0L)).coerceAtLeast(0L)
+    }
+
+    /**
+     * How long a clip takes on the output timeline as Media3 lays it out
+     * (microseconds): its played length ([clipPlayedDurationUs]) after its own
+     * speed change, with a ramp's steps placed over its source as the
+     * [SpeedChangeEffect] has them and any audio past them at the last step's
+     * speed, and then the render-wide speed.
+     */
+    private fun clipPlayedOutputUs(clip: VideoClip): Long {
+        val playedUs = clipPlayedDurationUs(clip)
+        val ramp = clip.speedRamp
+            ?: return VideoTimelineDurationCalculator.renderedClipDurationUs(
+                sourceDurationUs = playedUs,
+                clipPlaybackSpeed = clip.playbackSpeed,
+                globalPlaybackSpeed = globalPlaybackSpeed,
+            )
+        val rampedUs = SpeedProviderUtil.getDurationAfterSpeedProviderApplied(
+            RampSpeedProvider(ramp, clipSourceDurationUs(clip)),
+            playedUs,
+        )
+        return VideoTimelineDurationCalculator.renderedClipDurationUs(
+            sourceDurationUs = rampedUs,
+            clipPlaybackSpeed = null,
+            globalPlaybackSpeed = globalPlaybackSpeed,
+        )
     }
 
     /**

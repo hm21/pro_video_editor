@@ -103,3 +103,17 @@ public struct VideoCompositorConfig {
   /// final step. Nil = keep the composed frame's own size.
   var outputResolution: CGSize? = nil
 }
+
+extension VideoCompositorConfig {
+  /// Whether a frame's picture can change with the composition time while
+  /// its source frames stay the same: image layers, color filters, effects,
+  /// fades, chroma keys, stabilization, keyframes and frame blending are
+  /// placed by time, not by source frame.
+  var drawsByTime: Bool {
+    !imageLayerConfigs.isEmpty || !colorFilterConfigs.isEmpty
+      || !videoEffects.isEmpty || !customEffects.isEmpty
+      || !fadeWindows.isEmpty || !chromaKeyWindows.isEmpty
+      || !stabilizationWindows.isEmpty || !motionWindows.isEmpty
+      || !frameBlendWindows.isEmpty
+  }
+}

@@ -400,6 +400,10 @@ class LayeredCompositionBuilder(
         // overlays on top, then the canvas presentation last.
         val compositionEffects = mutableListOf<Effect>()
         captured?.let { compositionEffects += it.compositeEffect() }
+        // A constant frame rate runs over the composed stream, which ends with
+        // the composition.
+        globalVideoEffects.filterIsInstance<ConstantFrameRateGlEffect>()
+            .forEach { it.setStreamEnds(listOf(globalDurationUs)) }
         // Effects that fade without an end of their own fade over a window
         // that runs to the end of the composition.
         compositionEffects += resolveOpenEndedVideoEffectFades(globalVideoEffects) {

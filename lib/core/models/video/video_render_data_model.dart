@@ -48,6 +48,7 @@ class VideoRenderData {
     this.chromaKey,
     this.bitrate,
     this.maxFrameRate,
+    this.constantFrameRate,
     this.shouldOptimizeForNetworkUse = false,
     this.imageBytesWithCropping = false,
   }) : id = id ?? uniqueTaskId(),
@@ -74,6 +75,19 @@ class VideoRenderData {
        assert(
          maxFrameRate == null || maxFrameRate > 0,
          '[maxFrameRate] must be greater than 0',
+       ),
+       assert(
+         constantFrameRate == null || constantFrameRate > 0,
+         '[constantFrameRate] must be greater than 0',
+       ),
+       assert(
+         constantFrameRate == null || maxFrameRate == null,
+         '[constantFrameRate] and [maxFrameRate] cannot both be set',
+       ),
+       assert(
+         constantFrameRate == null || !preserveSourceFrameTiming,
+         '[constantFrameRate] and [preserveSourceFrameTiming] cannot both be '
+         'set',
        ),
        assert(
          _everyKeyHasABackground(composition, chromaKey, videoSegments),
@@ -140,6 +154,7 @@ class VideoRenderData {
     ChromaKey? chromaKey,
     int? bitrateOverride,
     int? maxFrameRate,
+    int? constantFrameRate,
     List<ColorFilter> colorFilters = const [],
     List<VideoEffect> effects = const [],
     List<CustomVideoEffect> customEffects = const [],
@@ -166,6 +181,7 @@ class VideoRenderData {
       chromaKey: chromaKey,
       bitrate: bitrateOverride ?? qualityConfig.bitrate,
       maxFrameRate: maxFrameRate,
+      constantFrameRate: constantFrameRate,
       colorFilters: colorFilters,
       effects: effects,
       customEffects: customEffects,
@@ -359,6 +375,33 @@ class VideoRenderData {
   /// **Note:** Ignored on Web, Windows and Linux.
   final int? maxFrameRate;
 
+  /// Puts every frame of the exported video on a grid of [constantFrameRate]
+  /// frames per second, counted from its start, with no step of the grid
+  /// left without a frame up to the end of the video.
+  ///
+  /// On Android each frame shows the last source frame that starts before the
+  /// next one does: what a player paused just before that moment shows. A
+  /// source frame a little off the grid keeps a frame of its own, and a frame
+  /// the source lacks is filled by the one before it, up to the end of its
+  /// clip. On iOS and macOS each frame shows the source frame on screen at
+  /// its start.
+  ///
+  /// Use it when image layers, effects or color filters are timed to the
+  /// frames of a fixed frame rate, such as a drawing shown for a single
+  /// frame: on the grid, every frame of it is exactly one exported frame.
+  /// Camera recordings on Android run at a variable frame rate, with frames a
+  /// few milliseconds off the grid and gaps where a frame was dropped, so
+  /// without it a layer timed to one frame can show on none or on two.
+  ///
+  /// When `null` (default), Android keeps the source's frame times, while iOS
+  /// and macOS render on a grid of 30 fps or the source's frame rate, if
+  /// higher. Set at most one of [maxFrameRate] and [constantFrameRate]: a
+  /// release build with both renders at the constant frame rate. With
+  /// [preserveSourceFrameTiming], the render fails on iOS and macOS.
+  ///
+  /// **Note:** Ignored on Web, Windows and Linux.
+  final int? constantFrameRate;
+
   /// Derives iOS/macOS composition frame times from the source video track.
   ///
   /// Use this when every source picture and its timestamp must survive effects,
@@ -366,8 +409,9 @@ class VideoRenderData {
   /// the renderer's ordinary fixed composition clock unchanged.
   ///
   /// On iOS/macOS this requires exactly one forward video segment at its
-  /// original speed, without transitions, speed ramps, a layered composition
-  /// or [maxFrameRate]. Unsupported combinations fail the render.
+  /// original speed, without transitions, speed ramps, a layered composition,
+  /// [maxFrameRate] or [constantFrameRate]. Unsupported combinations fail the
+  /// render.
   /// Other platforms ignore this option.
   final bool preserveSourceFrameTiming;
 
@@ -590,6 +634,7 @@ class VideoRenderData {
       // set, so a `qualityConfig` used on its own is still applied.
       'bitrate': bitrate ?? qualityConfig?.bitrate,
       'maxFrameRate': maxFrameRate,
+      'constantFrameRate': constantFrameRate,
       'preserveSourceFrameTiming': preserveSourceFrameTiming,
       'scaleX': scaleX,
       'scaleY': scaleY,
@@ -625,6 +670,7 @@ class VideoRenderData {
     ChromaKey? chromaKey,
     int? bitrate,
     int? maxFrameRate,
+    int? constantFrameRate,
     bool? preserveSourceFrameTiming,
     bool? shouldOptimizeForNetworkUse,
     bool? imageBytesWithCropping,
@@ -649,6 +695,7 @@ class VideoRenderData {
       chromaKey: chromaKey ?? this.chromaKey,
       bitrate: bitrate ?? this.bitrate,
       maxFrameRate: maxFrameRate ?? this.maxFrameRate,
+      constantFrameRate: constantFrameRate ?? this.constantFrameRate,
       preserveSourceFrameTiming:
           preserveSourceFrameTiming ?? this.preserveSourceFrameTiming,
       shouldOptimizeForNetworkUse:
@@ -753,6 +800,7 @@ class VideoRenderData {
       'chromaKey': chromaKey?.toMap(),
       'bitrate': bitrate,
       'maxFrameRate': maxFrameRate,
+      'constantFrameRate': constantFrameRate,
       'preserveSourceFrameTiming': preserveSourceFrameTiming,
       'shouldOptimizeForNetworkUse': shouldOptimizeForNetworkUse,
       'imageBytesWithCropping': imageBytesWithCropping,
@@ -831,6 +879,9 @@ class VideoRenderData {
       maxFrameRate: map['maxFrameRate'] != null
           ? safeParseInt(map['maxFrameRate'])
           : null,
+      constantFrameRate: map['constantFrameRate'] != null
+          ? safeParseInt(map['constantFrameRate'])
+          : null,
       shouldOptimizeForNetworkUse: map['shouldOptimizeForNetworkUse'] as bool,
       imageBytesWithCropping: map['imageBytesWithCropping'] as bool,
     );
@@ -862,6 +913,7 @@ class VideoRenderData {
         'chromaKey: $chromaKey, '
         'bitrate: $bitrate, '
         'maxFrameRate: $maxFrameRate, '
+        'constantFrameRate: $constantFrameRate, '
         'preserveSourceFrameTiming: $preserveSourceFrameTiming, '
         'shouldOptimizeForNetworkUse: $shouldOptimizeForNetworkUse, '
         'imageBytesWithCropping: $imageBytesWithCropping)';
@@ -890,6 +942,7 @@ class VideoRenderData {
         other.chromaKey == chromaKey &&
         other.bitrate == bitrate &&
         other.maxFrameRate == maxFrameRate &&
+        other.constantFrameRate == constantFrameRate &&
         other.preserveSourceFrameTiming == preserveSourceFrameTiming &&
         other.shouldOptimizeForNetworkUse == shouldOptimizeForNetworkUse &&
         other.imageBytesWithCropping == imageBytesWithCropping;
@@ -916,6 +969,7 @@ class VideoRenderData {
         chromaKey.hashCode ^
         bitrate.hashCode ^
         maxFrameRate.hashCode ^
+        constantFrameRate.hashCode ^
         preserveSourceFrameTiming.hashCode ^
         shouldOptimizeForNetworkUse.hashCode ^
         imageBytesWithCropping.hashCode;

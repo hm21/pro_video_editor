@@ -5,9 +5,11 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 import ch.waio.pro_video_editor.src.shared.media.contentDataSource
+import ch.waio.pro_video_editor.src.shared.media.media3DurationUs
 import ch.waio.pro_video_editor.src.shared.media.mediaSourceLength
 import ch.waio.pro_video_editor.src.shared.media.openMediaExtractor
 
@@ -68,6 +70,17 @@ class MediaInfoExtractor(private val context: Context) {
             0L
         }
     }
+
+    /**
+     * Retrieves how long Media3 plays a file when it lays the file out in a
+     * sequence ([media3DurationUs]): a video can end before its audio, and
+     * the next file only starts after both.
+     *
+     * @param videoPath Absolute path to the file, or a content URI
+     * @return Duration in microseconds, or 0 if it cannot be read
+     */
+    fun getMediaDuration(videoPath: String): Long =
+        media3DurationUs(context, videoPath).takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
 
     /**
      * Probes the bitrate of a video file for the bitrate-cap decision

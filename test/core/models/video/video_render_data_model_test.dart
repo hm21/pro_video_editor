@@ -110,6 +110,83 @@ void main() {
     });
   });
 
+  group('VideoRenderData constantFrameRate', () {
+    VideoRenderData buildData({
+      int? constantFrameRate,
+      int? maxFrameRate,
+      bool preserveSourceFrameTiming = false,
+    }) {
+      return VideoRenderData(
+        id: 'test',
+        videoSegments: [VideoSegment(video: EditorVideo.file('test.mp4'))],
+        constantFrameRate: constantFrameRate,
+        maxFrameRate: maxFrameRate,
+        preserveSourceFrameTiming: preserveSourceFrameTiming,
+      );
+    }
+
+    test('defaults to null', () {
+      expect(buildData().constantFrameRate, isNull);
+    });
+
+    test('asserts a positive value', () {
+      expect(
+        () => buildData(constantFrameRate: 0),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('cannot be combined with maxFrameRate', () {
+      expect(
+        () => buildData(constantFrameRate: 30, maxFrameRate: 30),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('cannot be combined with preserveSourceFrameTiming', () {
+      expect(
+        () => buildData(constantFrameRate: 30, preserveSourceFrameTiming: true),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('toMap / fromMap roundtrip preserves the value', () {
+      final data = buildData(constantFrameRate: 30);
+      expect(data.toMap()['constantFrameRate'], 30);
+      expect(VideoRenderData.fromMap(data.toMap()).constantFrameRate, 30);
+      expect(
+        VideoRenderData.fromMap(buildData().toMap()).constantFrameRate,
+        isNull,
+      );
+    });
+
+    test('copyWith overrides and otherwise keeps the value', () {
+      final data = buildData(constantFrameRate: 30);
+      expect(data.copyWith(constantFrameRate: 24).constantFrameRate, 24);
+      expect(data.copyWith().constantFrameRate, 30);
+    });
+
+    test('withQualityPreset forwards the value', () {
+      final data = VideoRenderData.withQualityPreset(
+        videoSegments: [VideoSegment(video: EditorVideo.file('test.mp4'))],
+        qualityPreset: VideoQualityPreset.p720,
+        constantFrameRate: 30,
+      );
+      expect(data.constantFrameRate, 30);
+    });
+
+    test('equality takes the value into account', () {
+      expect(
+        buildData(constantFrameRate: 30),
+        buildData(constantFrameRate: 30),
+      );
+      expect(
+        buildData(constantFrameRate: 30),
+        isNot(buildData(constantFrameRate: 24)),
+      );
+    });
+  });
+
   group('VideoRenderData qualityConfig output resolution', () {
     VideoRenderData buildData(VideoQualityConfig qualityConfig) {
       return VideoRenderData(

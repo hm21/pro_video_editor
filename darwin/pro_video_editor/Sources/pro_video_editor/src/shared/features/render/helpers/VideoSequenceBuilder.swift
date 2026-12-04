@@ -722,10 +722,21 @@ internal class CustomVideoCompositionInstruction: NSObject, AVVideoCompositionIn
   let backgroundColor: CGColor?
   let layerInstructions: [AVVideoCompositionLayerInstruction]
 
-  /// A frame-blended clip changes its picture between source frames, so
-  /// AVFoundation must not reuse a frame composed from the same two source
-  /// frames: it froze every mix after the first at its weight.
-  var containsTweening: Bool { frameBlendTrackID != kCMPersistentTrackID_Invalid }
+  /// Whether the picture can change between output frames that show the
+  /// same source frames. Without it AVFoundation reuses the frame composed
+  /// before: a frame-blended clip froze every blend after the first at its
+  /// weight, and on an output frame no new source frame started in, layers,
+  /// filters, effects and keyframes kept the previous frame's state, so a
+  /// layer shown for that frame alone was missing.
+  ///
+  /// A render that draws nothing by time stays without it: AVFoundation then
+  /// leaves out a last output frame that starts a fraction of a millisecond
+  /// before the video ends, instead of making the video a frame longer.
+  var containsTweening: Bool {
+    frameBlendTrackID != kCMPersistentTrackID_Invalid
+      || compositorConfig?.drawsByTime == true
+      || layerPlacements.contains { !$0.keyframes.isEmpty || $0.shapeMask != nil }
+  }
 
   /// The render's compositor configuration, applied by
   /// `VideoCompositor.configureIfNeeded(from:)` on the session's first request.

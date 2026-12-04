@@ -3,6 +3,7 @@ package ch.waio.pro_video_editor.src.features.render
 import androidx.media3.common.Effect
 import androidx.media3.common.audio.AudioProcessor
 import applyBlur
+import applyConstantFrameRate
 import applyColorMatrix
 import applyFlip
 import applyMaxFrameRate
@@ -34,7 +35,8 @@ class EffectsProcessor {
      *
      * Effects are applied in the following order:
      * 1. Playback Speed - Adjusts video/audio speed
-     * 2. Frame Rate - Caps the output frame rate (drops surplus frames)
+     * 2. Frame Rate - Puts the frames on a constant grid, or caps the output
+     *    frame rate (drops surplus frames)
      * 3. Rotation - Corrects video orientation
      * 4. Flip - Horizontal/vertical mirroring
      * 5. Custom Video Effects - Effects the app registered itself
@@ -55,10 +57,15 @@ class EffectsProcessor {
         val rotationDegrees = (4 - (config.rotateTurns ?: 0)) * 90f
 
         // Speed first, so every effect after it times itself on the output
-        // timeline. The frame rate cap follows it, so it applies to that
-        // timeline and no later effect draws a frame it drops.
+        // timeline. The frame rate follows it, so it applies to that timeline
+        // and every later effect draws exactly the frames that go out: those
+        // of the constant grid, or what the cap leaves. The two are exclusive.
         applyPlaybackSpeed(videoEffects, audioEffects, config.playbackSpeed)
-        applyMaxFrameRate(videoEffects, config.maxFrameRate)
+        if ((config.constantFrameRate ?: 0) > 0) {
+            applyConstantFrameRate(videoEffects, config.constantFrameRate)
+        } else {
+            applyMaxFrameRate(videoEffects, config.maxFrameRate)
+        }
         applyRotation(videoEffects, rotationDegrees)
         applyFlip(videoEffects, config.flipX, config.flipY)
         // Scale is NOT applied here — it is applied by VideoSequenceBuilder

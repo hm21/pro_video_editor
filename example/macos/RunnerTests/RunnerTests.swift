@@ -4810,6 +4810,35 @@ final class StabilizationTests: XCTestCase {
       ]))
     XCTAssertFalse(BitrateCapPolicy.isPassthroughEligible(config))
   }
+
+  /// A remux keeps the source's frame times, which a constant frame rate
+  /// replaces with its grid.
+  func testAConstantFrameRateIsNotRemuxedPastItsGrid() throws {
+    let config = try XCTUnwrap(
+      RenderConfig.fromArguments([
+        "videoClips": [["inputPath": "/tmp/clip.mp4"]],
+        "outputPath": "/tmp/out.mp4",
+        "outputFormat": "mp4",
+        "enableAudio": true,
+        "constantFrameRate": 30,
+      ]))
+    XCTAssertEqual(config.constantFrameRate, 30)
+    XCTAssertFalse(BitrateCapPolicy.isPassthroughEligible(config))
+  }
+
+  /// AVFoundation reuses a composed frame for an output frame no new source
+  /// frame starts in unless the instruction says the picture moves with
+  /// time: only a render that draws something by time may say so, as it
+  /// also lengthens a video whose last output frame starts just before its
+  /// end.
+  func testTheCompositorDrawsByTimeOnlyWithSomethingTimed() {
+    var config = VideoCompositorConfig()
+    XCTAssertFalse(config.drawsByTime)
+    config.fadeWindows = [
+      FadeWindow(startUs: 0, endUs: 500_000, fadeIn: true, curve: "linear", toWhite: false)
+    ]
+    XCTAssertTrue(config.drawsByTime)
+  }
 }
 
 final class SpeedRampTests: XCTestCase {

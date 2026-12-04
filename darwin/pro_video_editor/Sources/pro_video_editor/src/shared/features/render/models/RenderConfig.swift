@@ -862,6 +862,10 @@ struct RenderConfig: Sendable {
   /// Upper limit for the output frame rate in fps (nil = keep source fps)
   let maxFrameRate: Int?
 
+  /// Frame rate in fps the composition renders at exactly (nil = 30 fps or
+  /// the source's, if higher). Exclusive with [maxFrameRate].
+  let constantFrameRate: Int?
+
   /// Derive composition frame times from the single source track.
   let preserveSourceFrameTiming: Bool
 
@@ -938,6 +942,7 @@ struct RenderConfig: Sendable {
       outputHeight: self.outputHeight,
       bitrate: self.bitrate,
       maxFrameRate: self.maxFrameRate,
+      constantFrameRate: self.constantFrameRate,
       preserveSourceFrameTiming: self.preserveSourceFrameTiming,
       enableAudio: self.enableAudio,
       trimToCommonTrackEnd: self.trimToCommonTrackEnd,
@@ -1031,6 +1036,7 @@ struct RenderConfig: Sendable {
       outputHeight: (args["outputHeight"] as? NSNumber)?.intValue,
       bitrate: args["bitrate"] as? Int,
       maxFrameRate: (args["maxFrameRate"] as? NSNumber)?.intValue,
+      constantFrameRate: (args["constantFrameRate"] as? NSNumber)?.intValue,
       preserveSourceFrameTiming: args["preserveSourceFrameTiming"] as? Bool ?? false,
       enableAudio: args["enableAudio"] as? Bool ?? true,
       trimToCommonTrackEnd: args["trimToCommonTrackEnd"] as? Bool ?? false,
