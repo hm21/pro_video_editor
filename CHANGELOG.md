@@ -1,3 +1,6 @@
+## 2.56.1
+- **FIX**(android): Static image layers in a row are drawn by one overlay even when their time ranges differ, so a drawing animated frame by frame no longer costs an effect and two textures of the whole frame per range. 180 one-frame layers on a 6-second clip rendered in 5.2 s instead of 11.4 s, and the app's memory peaked at 1.8 GB instead of 6.4 GB.
+
 ## 2.56.0
 - **FEAT**: `VideoEffect.fadeIn` and `VideoEffect.fadeOut` ease a built-in effect in and out instead of switching it on and off at full strength, the same in the preview and the export. An effect without an `endTime` fades out towards the end of the video, in `VideoEffectPreview` towards its new `videoDuration`.
 

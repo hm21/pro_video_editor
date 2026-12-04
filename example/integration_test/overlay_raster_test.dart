@@ -37,11 +37,12 @@ void main() {
   final h264Video = EditorVideo.asset(kVideoEditorExampleH264Path);
 
   /// Renders [layers] over the first two seconds of the source, downscaled to
-  /// [output], and decodes the frame at one second at exactly [output] pixels
-  /// so a decoded pixel is an output pixel.
-  Future<_Frame> renderAndDecode(
+  /// [output], and decodes the frames at each of [at] at exactly [output]
+  /// pixels so a decoded pixel is an output pixel.
+  Future<List<_Frame>> renderAndDecodeAt(
     List<ImageLayer> layers, {
     required Size output,
+    required List<Duration> at,
     ExportTransform? transform,
     bool withCropping = false,
   }) async {
@@ -73,17 +74,43 @@ void main() {
       ThumbnailConfigs(
         video: rendered,
         outputFormat: ThumbnailFormat.png,
-        timestamps: const [Duration(seconds: 1)],
+        timestamps: at,
         outputSize: output,
         boxFit: ThumbnailBoxFit.cover,
       ),
     );
-    expect(frames, isNotEmpty, reason: 'no frame extracted from the export');
+    expect(
+      frames,
+      hasLength(at.length),
+      reason: 'not every frame was extracted from the export',
+    );
 
-    final codec = await instantiateImageCodec(frames.first);
-    final image = (await codec.getNextFrame()).image;
-    final data = await image.toByteData();
-    return _Frame(data!, image.width, image.height);
+    return [
+      for (final png in frames)
+        await instantiateImageCodec(
+          png,
+        ).then((codec) => codec.getNextFrame()).then((frame) async {
+          final data = await frame.image.toByteData();
+          return _Frame(data!, frame.image.width, frame.image.height);
+        }),
+    ];
+  }
+
+  /// [renderAndDecodeAt] decoding the frame at one second.
+  Future<_Frame> renderAndDecode(
+    List<ImageLayer> layers, {
+    required Size output,
+    ExportTransform? transform,
+    bool withCropping = false,
+  }) async {
+    final frames = await renderAndDecodeAt(
+      layers,
+      output: output,
+      transform: transform,
+      withCropping: withCropping,
+      at: const [Duration(seconds: 1)],
+    );
+    return frames.single;
   }
 
   group('Overlay raster cap', () {
@@ -471,6 +498,129 @@ void main() {
       }
     });
   });
+
+  /// Static layers in a row over different time ranges are drawn by one
+  /// overlay, slice by slice: each slice is drawn as it comes on screen, on
+  /// top of the one before when it only adds layers. Every check samples one
+  /// frame per slice, well inside it.
+  group('Static layers over different time ranges', () {
+    const output = Size(640, 360);
+    const ms = Duration(milliseconds: 1);
+    late List<_Frame> footage;
+    late EditorLayerImage red, green, blue;
+
+    // Where each box lands in the 640x360 output; the boxes are laid out in
+    // the 1280x720 composition.
+    const onlyA = Offset(150 / 640, 150 / 360);
+    const aUnderB = Offset(225 / 640, 160 / 360);
+    const onlyB = Offset(300 / 640, 210 / 360);
+    const bUnderC = Offset(325 / 640, 200 / 360);
+    const onlyC = Offset(420 / 640, 230 / 360);
+    const farC = Offset(475 / 640, 150 / 360);
+
+    const times = [350, 700, 1100, 1400, 1750, 300, 900, 1500];
+
+    ImageLayer box(
+      EditorLayerImage image,
+      Offset offset,
+      int startMs,
+      int endMs,
+    ) => ImageLayer(
+      image: image,
+      offset: offset,
+      size: const Size(300, 200),
+      startTime: ms * startMs,
+      endTime: ms * endMs,
+    );
+
+    /// Whether [frame] shows the video at [at], as the export without any
+    /// layer does.
+    void expectFootage(_Frame frame, int time, Offset at, String what) {
+      final got = frame.at(at.dx, at.dy);
+      final want = footage[times.indexOf(time)].at(at.dx, at.dy);
+      final diff =
+          (got[0] - want[0]).abs() +
+          (got[1] - want[1]).abs() +
+          (got[2] - want[2]).abs();
+      expect(
+        diff,
+        lessThan(60),
+        reason: '$what at ${time}ms: expected the video $want, got $got',
+      );
+    }
+
+    setUpAll(() async {
+      red = EditorLayerImage.memory(await _colorImage(300, 200, 0xFFFF0000));
+      green = EditorLayerImage.memory(await _colorImage(300, 200, 0xFF00FF00));
+      blue = EditorLayerImage.memory(await _colorImage(300, 200, 0xFF0000FF));
+      footage = await renderAndDecodeAt(
+        const [],
+        output: output,
+        at: [for (final t in times) ms * t],
+      );
+    });
+
+    testWidgets('each slice shows the layers of its time', (_) async {
+      // A, then A under B, then B, then nothing, then C.
+      final frames = await renderAndDecodeAt(
+        [
+          box(red, const Offset(200, 200), 200, 900),
+          box(green, const Offset(400, 250), 500, 1300),
+          box(blue, const Offset(800, 200), 1500, 2000),
+        ],
+        output: output,
+        at: [for (final t in times.take(5)) ms * t],
+      );
+
+      expect(_classify(frames[0].at(onlyA.dx, onlyA.dy)), _Hue.red);
+      expect(_classify(frames[0].at(aUnderB.dx, aUnderB.dy)), _Hue.red);
+      expectFootage(frames[0], 350, onlyB, 'B before it starts');
+
+      expect(_classify(frames[1].at(onlyA.dx, onlyA.dy)), _Hue.red);
+      expect(_classify(frames[1].at(aUnderB.dx, aUnderB.dy)), _Hue.green);
+      expect(_classify(frames[1].at(onlyB.dx, onlyB.dy)), _Hue.green);
+
+      expectFootage(frames[2], 1100, onlyA, 'A after it ends');
+      expect(_classify(frames[2].at(aUnderB.dx, aUnderB.dy)), _Hue.green);
+      expect(_classify(frames[2].at(onlyB.dx, onlyB.dy)), _Hue.green);
+
+      for (final (point, what) in [(onlyA, 'A'), (onlyB, 'B'), (farC, 'C')]) {
+        expectFootage(frames[3], 1400, point, '$what in the gap');
+      }
+
+      expectFootage(frames[4], 1750, onlyA, 'A after the gap');
+      expectFootage(frames[4], 1750, onlyB, 'B after the gap');
+      expect(_classify(frames[4].at(farC.dx, farC.dy)), _Hue.blue);
+    });
+
+    testWidgets('layers that build up stay in order', (_) async {
+      // A for the whole clip, then B over it, then C over B: each slice is
+      // drawn on top of the one before.
+      final frames = await renderAndDecodeAt(
+        [
+          box(red, const Offset(200, 200), 0, 2000),
+          box(green, const Offset(400, 250), 600, 2000),
+          box(blue, const Offset(600, 300), 1200, 2000),
+        ],
+        output: output,
+        at: [for (final t in times.skip(5)) ms * t],
+      );
+
+      expect(_classify(frames[0].at(onlyA.dx, onlyA.dy)), _Hue.red);
+      expect(_classify(frames[0].at(aUnderB.dx, aUnderB.dy)), _Hue.red);
+      expectFootage(frames[0], 300, bUnderC, 'B before it starts');
+
+      expect(_classify(frames[1].at(onlyA.dx, onlyA.dy)), _Hue.red);
+      expect(_classify(frames[1].at(aUnderB.dx, aUnderB.dy)), _Hue.green);
+      expect(_classify(frames[1].at(bUnderC.dx, bUnderC.dy)), _Hue.green);
+      expectFootage(frames[1], 900, onlyC, 'C before it starts');
+
+      expect(_classify(frames[2].at(onlyA.dx, onlyA.dy)), _Hue.red);
+      expect(_classify(frames[2].at(aUnderB.dx, aUnderB.dy)), _Hue.green);
+      expect(_classify(frames[2].at(bUnderC.dx, bUnderC.dy)), _Hue.blue);
+      expect(_classify(frames[2].at(onlyC.dx, onlyC.dy)), _Hue.blue);
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -480,10 +630,14 @@ void main() {
 /// An opaque magenta rectangle — a hue the source footage does not carry, so
 /// [_isSolid] can tell overlay from video without knowing the content.
 Future<Uint8List> _solidImage(int width, int height) =>
+    _colorImage(width, height, 0xFFFF00FF);
+
+/// An opaque rectangle of one [color].
+Future<Uint8List> _colorImage(int width, int height, int color) =>
     _encode(width, height, (canvas) {
       canvas.drawRect(
         ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-        ui.Paint()..color = const ui.Color(0xFFFF00FF),
+        ui.Paint()..color = ui.Color(color),
       );
     });
 

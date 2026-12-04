@@ -26,8 +26,8 @@ import kotlin.test.assertTrue
  * Every overlay used to keep its own bitmap and its own Media3 effect for the
  * whole render, so memory grew with every sticker. These are the rules that
  * keep it flat without changing what a layer looks like: only layers that look
- * the same on every frame are drawn together, and only overlays shown over the
- * same time range share an effect.
+ * the same on every frame are drawn together, whatever their time ranges, and
+ * only overlays shown over the same time range share an effect.
  */
 internal class StaticLayerRunTest {
 
@@ -69,14 +69,17 @@ internal class StaticLayerRunTest {
     }
 
     @Test
-    fun aRunEndsWhereTheTimeRangeChanges() {
+    fun aRunGoesOnAcrossTimeRanges() {
+        // A drawing animated frame by frame: one range per video frame, drawn
+        // by one overlay rather than an effect per range.
         val layers = listOf(
             layer(startUs = 0L, endUs = 1_000_000L),
             layer(startUs = 0L, endUs = 1_000_000L),
-            layer(startUs = 0L, endUs = 2_000_000L),
+            layer(startUs = 1_000_000L, endUs = 2_000_000L),
+            layer(),
         )
 
-        assertEquals(2, staticLayerRunLength(layers, 0))
+        assertEquals(4, staticLayerRunLength(layers, 0))
     }
 
     @Test
@@ -186,6 +189,24 @@ internal class StaticLayerRunTest {
         assertEquals(999L, first.endTimeUs)
         assertIs<OverlayEffect>(effects[1])
         assertIs<TimestampWrapper>(effects[2])
+    }
+
+    @Test
+    fun overlaysFromZeroAndFromTheStartShareAnEffect() {
+        // A run of static layers shows from -1 when its first slice starts
+        // at 0; a layer after it may still say 0.
+        val effects = mutableListOf<Effect>()
+        val batch = OverlayBatch(effects)
+
+        batch.add(overlay(), 0L, 1_000L)
+        batch.add(overlay(), -1L, 1_000L)
+        batch.add(overlay(), -1L, -1L)
+        batch.add(overlay(), 0L, -1L)
+        batch.flush()
+
+        assertEquals(2, effects.size)
+        assertIs<TimestampWrapper>(effects[0])
+        assertIs<OverlayEffect>(effects[1])
     }
 
     @Test
