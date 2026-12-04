@@ -1031,6 +1031,10 @@ at most one of `maxFrameRate` and `constantFrameRate` (with both, the constant
 frame rate wins); with `preserveSourceFrameTiming` the render fails on iOS and
 macOS. Ignored on Web, Windows and Linux.
 
+A clip whose audio runs past its video ends at different times: on Android the
+next clip starts after the audio, and the clip's last frame holds until then;
+iOS and macOS end the clip with its video.
+
 ```dart
 VideoRenderData(
   videoSegments: [VideoSegment(video: video)],

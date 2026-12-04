@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedChangingAudioProcessor
+import androidx.media3.common.util.SpeedProviderUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
@@ -396,12 +397,7 @@ class VideoSequenceBuilder(
         if (constantFrameRates.isNotEmpty()) {
             var endUs = 0L
             val clipEndsUs = timelineClips.map { clip ->
-                endUs += VideoTimelineDurationCalculator.renderedClipDurationUs(
-                    sourceDurationUs = clipPlayedDurationUs(clip),
-                    clipPlaybackSpeed = clip.playbackSpeed,
-                    globalPlaybackSpeed = globalPlaybackSpeed,
-                    clipSpeedRamp = clip.speedRamp,
-                )
+                endUs += clipPlayedOutputUs(clip)
                 endUs
             }
             constantFrameRates.forEach { it.setStreamEnds(clipEndsUs) }
@@ -527,6 +523,32 @@ class VideoSequenceBuilder(
         if (fileUs <= 0L) return clipSourceDurationUs(clip)
         val endUs = clip.endUs?.coerceAtMost(fileUs) ?: fileUs
         return (endUs - (clip.startUs ?: 0L)).coerceAtLeast(0L)
+    }
+
+    /**
+     * How long a clip takes on the output timeline as Media3 lays it out
+     * (microseconds): its played length ([clipPlayedDurationUs]) after its own
+     * speed change, with a ramp's steps placed over its source as the
+     * [SpeedChangeEffect] has them and any audio past them at the last step's
+     * speed, and then the render-wide speed.
+     */
+    private fun clipPlayedOutputUs(clip: VideoClip): Long {
+        val playedUs = clipPlayedDurationUs(clip)
+        val ramp = clip.speedRamp
+            ?: return VideoTimelineDurationCalculator.renderedClipDurationUs(
+                sourceDurationUs = playedUs,
+                clipPlaybackSpeed = clip.playbackSpeed,
+                globalPlaybackSpeed = globalPlaybackSpeed,
+            )
+        val rampedUs = SpeedProviderUtil.getDurationAfterSpeedProviderApplied(
+            RampSpeedProvider(ramp, clipSourceDurationUs(clip)),
+            playedUs,
+        )
+        return VideoTimelineDurationCalculator.renderedClipDurationUs(
+            sourceDurationUs = rampedUs,
+            clipPlaybackSpeed = null,
+            globalPlaybackSpeed = globalPlaybackSpeed,
+        )
     }
 
     /**

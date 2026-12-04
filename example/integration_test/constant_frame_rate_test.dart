@@ -85,18 +85,15 @@ void main() {
   }
 
   group('Constant frame rate, clips whose audio runs past their video', () {
-    testWidgets('shows every clip in turn, none frozen', (_) async {
-      // Light, dark, light: only the light clips have audio, and it runs
-      // half a second past their video.
-      final tail = EditorVideo.asset(_audioTail);
+    final tail = EditorVideo.asset(_audioTail);
+
+    /// Renders [segments] at a constant 30 fps, checks every frame sits on
+    /// its step, and returns the runs of light and dark frames in turn.
+    Future<List<(bool, int)>> lumaRuns(List<VideoSegment> segments) async {
       final bytes = await pve.renderVideo(
         VideoRenderData(
           outputFormat: VideoOutputFormat.mp4,
-          videoSegments: [
-            VideoSegment(video: tail),
-            VideoSegment(video: source),
-            VideoSegment(video: tail),
-          ],
+          videoSegments: segments,
           constantFrameRate: 30,
         ),
       );
@@ -108,7 +105,6 @@ void main() {
             ),
           )
           .toList();
-
       expect(
         [for (final frame in frames) stepAt(frame.time)],
         [for (var i = 0; i < frames.length; i++) i],
@@ -122,6 +118,18 @@ void main() {
           runs.add((light, 1));
         }
       }
+      return runs;
+    }
+
+    testWidgets('shows every clip in turn, none frozen', (_) async {
+      // Light, dark, light: only the light clips have audio, and it runs
+      // half a second past their video.
+      final runs = await lumaRuns([
+        VideoSegment(video: tail),
+        VideoSegment(video: source),
+        VideoSegment(video: tail),
+      ]);
+
       // Android starts the next clip after the audio, and a light clip's
       // last frame holds until then; iOS and macOS cut each clip at the end
       // of its video.
@@ -130,6 +138,28 @@ void main() {
       expect(runs[0].$2, inInclusiveRange(light - 1, light + 1));
       expect(runs[1].$2, inInclusiveRange(59, 61));
       expect(runs[2].$2, inInclusiveRange(light - 1, light + 1));
+    });
+
+    testWidgets('holds a ramped clip until the next one starts', (_) async {
+      // Speeding up over the clip: Android plays the audio past its video at
+      // the last speed before the next clip starts.
+      const ramp = VideoSpeedRamp([
+        VideoSpeedRampPoint(position: 0, speed: 0.5),
+        VideoSpeedRampPoint(position: 1, speed: 2),
+      ]);
+      final runs = await lumaRuns([
+        VideoSegment(video: tail, speedRamp: ramp),
+        VideoSegment(video: source),
+      ]);
+
+      // The clip's 1 s of video, and on Android its 0.5 s of audio past it.
+      final endSeconds =
+          ramp.durationFactor +
+          (Platform.isAndroid ? 0.5 / ramp.steps.last.speed : 0);
+      final light = (endSeconds * 30).floor();
+      expect([for (final run in runs) run.$1], [true, false]);
+      expect(runs[0].$2, inInclusiveRange(light - 1, light + 1));
+      expect(runs[1].$2, inInclusiveRange(59, 61));
     });
   });
 
