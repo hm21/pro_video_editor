@@ -206,13 +206,20 @@ internal class ConstantFrameRateScheduleTest {
     }
 
     @Test
-    fun clipsMedia3RanTogether_endWhereTheLastOneEnds() {
-        // Two clips' frames came as one stream: its last frame is past the
-        // first end, so the stream ends with the render.
-        val out = play(grid(10), endsUs = listOf(166_666L, 400_000L))
+    fun endsWorkedOutTooEarly_costNoClipAFrame() {
+        // The first two clips' ends came out before their last frames, where
+        // Media3 started the next clips: each clip still shows all of its
+        // frames, each on its own output frame.
+        val times = grid(30)
+        val out = play(
+            times.subList(0, 10),
+            times.subList(10, 20),
+            times.subList(20, 30),
+            endsUs = listOf(266_666L, 566_666L, 1_000_000L),
+        )
 
-        assertEquals(grid(12), out.map { it.timeUs })
-        assertEquals(List(10) { it } + listOf(9, 9), out.map { it.source })
+        assertEquals(times, out.map { it.timeUs })
+        assertEquals(List(30) { it }, out.map { it.source })
     }
 
     @Test

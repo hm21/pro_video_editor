@@ -70,6 +70,33 @@ class MediaInfoExtractor(private val context: Context) {
     }
 
     /**
+     * Retrieves how long a file plays: its longest track, as Media3 times it
+     * when it lays the file out in a sequence. A video can end before its
+     * audio, and the next file only starts after both.
+     *
+     * @param videoPath Absolute path to the file
+     * @return Duration in microseconds, or 0 if not found
+     */
+    fun getMediaDuration(videoPath: String): Long {
+        return try {
+            val extractor = openMediaExtractor(context, videoPath)
+            try {
+                (0 until extractor.trackCount).maxOfOrNull { i ->
+                    val format = extractor.getTrackFormat(i)
+                    if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        format.getLong(MediaFormat.KEY_DURATION)
+                    } else 0L
+                } ?: 0L
+            } finally {
+                extractor.release()
+            }
+        } catch (e: Exception) {
+            Log.e(RENDER_TAG, "Failed to get media duration for $videoPath: ${e.message}")
+            0L
+        }
+    }
+
+    /**
      * Probes the bitrate of a video file for the bitrate-cap decision
      * ([BitrateCapPolicy]).
      *

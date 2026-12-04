@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'dart:ui' show Offset, Size;
@@ -10,6 +11,9 @@ import 'package:pro_video_editor/pro_video_editor.dart';
 /// 12 ms after the steps of a 30 fps grid, with no frame in steps 10, 11 and
 /// 30.
 const _jittered = 'assets/tests/jittered_30fps.mp4';
+
+/// 1 s of flat light gray on a 30 fps grid, with 1.5 s of silent audio.
+const _audioTail = 'assets/tests/audio_tail_30fps.mp4';
 
 /// `VideoRenderData.constantFrameRate`: every exported frame sits on the grid
 /// of the frame rate, whatever the source's own frame times.
@@ -79,6 +83,55 @@ void main() {
         )
         .toList();
   }
+
+  group('Constant frame rate, clips whose audio runs past their video', () {
+    testWidgets('shows every clip in turn, none frozen', (_) async {
+      // Light, dark, light: only the light clips have audio, and it runs
+      // half a second past their video.
+      final tail = EditorVideo.asset(_audioTail);
+      final bytes = await pve.renderVideo(
+        VideoRenderData(
+          outputFormat: VideoOutputFormat.mp4,
+          videoSegments: [
+            VideoSegment(video: tail),
+            VideoSegment(video: source),
+            VideoSegment(video: tail),
+          ],
+          constantFrameRate: 30,
+        ),
+      );
+      final frames = await pve
+          .getLumaFrameStream(
+            LumaFrameConfigs(
+              video: EditorVideo.memory(bytes),
+              outputSize: const Size(32, 18),
+            ),
+          )
+          .toList();
+
+      expect(
+        [for (final frame in frames) stepAt(frame.time)],
+        [for (var i = 0; i < frames.length; i++) i],
+      );
+      final runs = <(bool, int)>[];
+      for (final frame in frames) {
+        final light = _mean(frame) > 128;
+        if (runs.isNotEmpty && runs.last.$1 == light) {
+          runs.last = (light, runs.last.$2 + 1);
+        } else {
+          runs.add((light, 1));
+        }
+      }
+      // Android starts the next clip after the audio, and a light clip's
+      // last frame holds until then; iOS and macOS cut each clip at the end
+      // of its video.
+      final light = Platform.isAndroid ? 45 : 30;
+      expect([for (final run in runs) run.$1], [true, false, true]);
+      expect(runs[0].$2, inInclusiveRange(light - 1, light + 1));
+      expect(runs[1].$2, inInclusiveRange(59, 61));
+      expect(runs[2].$2, inInclusiveRange(light - 1, light + 1));
+    });
+  });
 
   for (final layout in _Layout.values) {
     group('Constant frame rate, ${layout.label}', () {

@@ -43,8 +43,13 @@ internal class ConstantFrameRateSchedule(private val frameRate: Int) : OutputFra
 
     /**
      * Sets where each stream of the render ends on the output timeline, in
-     * the order they play. Without them a stream's last frame only gets the
-     * output frame it starts in.
+     * the order they play: where Media3 starts the next one. Without them a
+     * stream's last frame only gets the output frame it starts in.
+     *
+     * Media3 ends every stream on its own, so the n-th stream to end is the
+     * n-th of these. An end that comes out early never costs the next stream
+     * a frame: the output frames before the next stream's first frame show
+     * that frame, and a last frame past the end keeps its own output frame.
      */
     fun setStreamEnds(endsUs: List<Long>) {
         streamEndsUs = endsUs.toList()
@@ -76,20 +81,15 @@ internal class ConstantFrameRateSchedule(private val frameRate: Int) : OutputFra
      */
     override fun last(lastUs: Long?, firstUs: Long?): List<BlendedFrame> {
         val ends = streamEndsUs
-        var stream = streamsEnded.getAndIncrement()
+        val stream = streamsEnded.getAndIncrement()
         if (lastUs == null) return emptyList()
-        // Streams Media3 ran together end once: catch up with the time. A
-        // whole output frame of slack, as the ends are worked out from the
-        // clips and may be a little off.
-        while (stream < ends.size - 1 && lastUs >= ends[stream] + frameTimeUs(1)) {
-            stream++
-            streamsEnded.incrementAndGet()
-        }
         val own = frameIndexAt(lastUs)
         val to = when {
             stream >= ends.size -> own
             // The end of the render: every output frame that starts before it.
             stream == ends.size - 1 -> maxOf(own, frameIndexAt(ends[stream] - 1))
+            // An end before the last frame came out early.
+            lastUs >= ends[stream] -> own
             // The cut: the output frame it falls in goes to the next stream.
             else -> frameIndexAt(ends[stream]) - 1
         }

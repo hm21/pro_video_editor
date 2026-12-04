@@ -391,13 +391,13 @@ class VideoSequenceBuilder(
         videoEffects = resolveOpenEndedVideoEffectFades(videoEffects) { calculateTotalDuration() }
 
         // A constant frame rate holds each clip's last frame up to the clip's
-        // end, which only the clips tell.
+        // end, which only the clips tell: where Media3 starts the next one.
         val constantFrameRates = videoEffects.filterIsInstance<ConstantFrameRateGlEffect>()
         if (constantFrameRates.isNotEmpty()) {
             var endUs = 0L
             val clipEndsUs = timelineClips.map { clip ->
                 endUs += VideoTimelineDurationCalculator.renderedClipDurationUs(
-                    sourceDurationUs = clipSourceDurationUs(clip),
+                    sourceDurationUs = clipPlayedDurationUs(clip),
                     clipPlaybackSpeed = clip.playbackSpeed,
                     globalPlaybackSpeed = globalPlaybackSpeed,
                     clipSpeedRamp = clip.speedRamp,
@@ -513,6 +513,19 @@ class VideoSequenceBuilder(
      */
     private fun clipSourceDurationUs(clip: VideoClip): Long {
         val endUs = clip.endUs ?: mediaInfoExtractor.getVideoDuration(clip.inputPath)
+        return (endUs - (clip.startUs ?: 0L)).coerceAtLeast(0L)
+    }
+
+    /**
+     * How long Media3 plays a clip from its source, before any speed change
+     * (microseconds): up to its end, or else to the end of its longest track,
+     * and never past that. A clip whose audio runs past its video takes that
+     * long: the next clip only starts after the audio.
+     */
+    private fun clipPlayedDurationUs(clip: VideoClip): Long {
+        val fileUs = mediaInfoExtractor.getMediaDuration(clip.inputPath)
+        if (fileUs <= 0L) return clipSourceDurationUs(clip)
+        val endUs = clip.endUs?.coerceAtMost(fileUs) ?: fileUs
         return (endUs - (clip.startUs ?: 0L)).coerceAtLeast(0L)
     }
 
