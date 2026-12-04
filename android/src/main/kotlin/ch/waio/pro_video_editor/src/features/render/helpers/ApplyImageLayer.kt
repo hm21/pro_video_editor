@@ -478,21 +478,29 @@ internal class OverlayBatch(private val videoEffects: MutableList<Effect>) {
     private val overlays = mutableListOf<TextureOverlay>()
     private var startTimeUs = -1L
     private var endTimeUs = -1L
+    private var shownRange: LongRange? = null
 
-    /** Adds [overlay], shown from [startTimeUs] up to, but not including, [endTimeUs]. */
+    /**
+     * Adds [overlay], shown from [startTimeUs] up to, but not including,
+     * [endTimeUs]. Ranges are compared as shown (see [shownTimeRange]), so one
+     * from `0` shares an effect with one from the start (`-1`).
+     */
     fun add(overlay: TextureOverlay, startTimeUs: Long, endTimeUs: Long) {
-        if (isEmptyTimeRange(startTimeUs, endTimeUs)) {
+        val range = shownTimeRange(startTimeUs, endTimeUs)
+        if (range == null) {
             Log.d(RENDER_TAG, "Layer: empty time range; skipping layer")
             return
         }
         if (overlays.isNotEmpty() &&
-            (startTimeUs != this.startTimeUs || endTimeUs != this.endTimeUs ||
-                    overlays.size == MAX_OVERLAYS_PER_EFFECT)
+            (range != shownRange || overlays.size == MAX_OVERLAYS_PER_EFFECT)
         ) {
             flush()
         }
-        this.startTimeUs = startTimeUs
-        this.endTimeUs = endTimeUs
+        if (overlays.isEmpty()) {
+            this.startTimeUs = startTimeUs
+            this.endTimeUs = endTimeUs
+            shownRange = range
+        }
         overlays += overlay
     }
 
@@ -639,34 +647,28 @@ private fun addStaticRun(
     rasterBudget: Long,
 ) {
     val names = "Layers ${firstIndex + 1}-${firstIndex + layers.size}"
-    val ranges = layers.map { shownTimeRange(it.startUs, it.endUs) }
-    val groups = sameRangeGroups(ranges)
-    when {
-        groups.isEmpty() -> Log.d(RENDER_TAG, "$names: never shown; skipping layers")
-        groups.size == 1 && groups[0].first == groups[0].last -> addImageLayer(
-            layers[groups[0].first], overlays, videoEffects,
+    when (val plan = staticRunPlan(layers.map { shownTimeRange(it.startUs, it.endUs) })) {
+        StaticRunPlan.NeverShown -> Log.d(RENDER_TAG, "$names: never shown; skipping layers")
+        is StaticRunPlan.OneLayer -> addImageLayer(
+            layers[plan.index], overlays, videoEffects,
             videoWidth, videoHeight, rasterScale, rasterBudget
         )
-        groups.size == 1 -> {
-            val group = layers.slice(groups[0])
+        is StaticRunPlan.OneImage -> {
+            val group = plan.indexes.map { layers[it] }
             Log.d(RENDER_TAG, "$names: drawing ${group.size} static layers as one image")
             flattenStaticLayers(group, videoWidth, videoHeight, rasterScale, rasterBudget)
                 ?.let { overlays.add(it, group.first().startUs, group.first().endUs) }
         }
-        else -> {
-            val slices = layerSlices(groups.map { ranges[it.first]!! })
+        is StaticRunPlan.Sliced -> {
             Log.d(
                 RENDER_TAG,
-                "$names: drawing ${layers.size} static layers over ${slices.size} time slices"
+                "$names: drawing ${layers.size} static layers over " +
+                        "${plan.slices.size} time slices"
             )
             val overlay = timeSlicedOverlay(
-                layers, groups, slices, videoWidth, videoHeight, rasterScale, rasterBudget
+                layers, plan, videoWidth, videoHeight, rasterScale, rasterBudget
             ) ?: return
-            overlays.add(
-                overlay,
-                slices.first().startUs.takeIf { it > 0L } ?: -1L,
-                slices.last().endUs.takeIf { it != Long.MAX_VALUE } ?: -1L,
-            )
+            overlays.add(overlay, plan.startUs, plan.endUs)
         }
     }
 }
@@ -678,15 +680,13 @@ private fun addStaticRun(
 private const val SLICE_PICTURE_BUDGET_FRAMES = 4L
 
 /**
- * The overlay that draws [layers] over [slices], each slice as it comes on
- * screen, or `null` when the image of the frame cannot be made. [groups] are
- * the runs of [layers] the slices count in.
+ * The overlay that draws [layers] slice by slice, as [plan] cuts them, or
+ * `null` when it cannot be set up.
  */
 @UnstableApi
 private fun timeSlicedOverlay(
     layers: List<VideoSequenceBuilder.ImageLayerConfig>,
-    groups: List<IntRange>,
-    slices: List<LayerSlice>,
+    plan: StaticRunPlan.Sliced,
     videoWidth: Int,
     videoHeight: Int,
     rasterScale: Float,
@@ -701,30 +701,33 @@ private fun timeSlicedOverlay(
     val (rasterWidth, rasterHeight) = overlayDecodeSize(
         frame, videoWidth, videoHeight, rasterScale, rasterBudget
     )
-    try {
-        val target = Bitmap.createBitmap(rasterWidth, rasterHeight, Bitmap.Config.ARGB_8888)
+    return try {
         val raster = planOverlayRaster(
             rasterWidth, rasterHeight, frame, videoWidth, videoHeight, rasterScale, rasterBudget
         )
-        val settings = placeOverlay(target, raster, frame, videoWidth, videoHeight).overlaySettings
+        val frameBytes = rasterWidth.toLong() * rasterHeight * 4
         val pictures = SlicePictures(
-            budgetBytes = target.byteCount.toLong() * SLICE_PICTURE_BUDGET_FRAMES,
+            budgetBytes = frameBytes * SLICE_PICTURE_BUDGET_FRAMES,
             build = { group ->
                 groupPicture(
-                    layers.slice(groups[group]), rasterWidth, rasterHeight,
+                    plan.groups[group].map { layers[it] }, rasterWidth, rasterHeight,
                     videoWidth, videoHeight, rasterScale, rasterBudget
                 )
+            },
+            fit = { picture ->
+                fitIntoFrame(picture, rasterWidth, rasterHeight, videoWidth, videoHeight)
             },
             sizeOf = { picture: PlacedPicture -> picture.bitmap.allocationByteCount.toLong() },
             release = { picture -> picture.bitmap.recycle() },
         )
-        return TimeSlicedOverlay(slices, pictures, target, videoWidth, videoHeight, settings)
-    } catch (e: OutOfMemoryError) {
-        throw OverlayOutOfMemoryException(frame, videoWidth, videoHeight, e)
+        TimeSlicedOverlay(
+            plan.slices, pictures, rasterWidth, rasterHeight, videoWidth, videoHeight,
+            stretchedOverlaySettings(raster)
+        )
     } catch (e: Exception) {
         // Skipped as a layer that fails on its own is.
         Log.e(RENDER_TAG, "Failed to set up ${layers.size} static layers: ${e.message}")
-        return null
+        null
     }
 }
 
@@ -749,35 +752,90 @@ private fun groupPicture(
         if (group.size == 1) {
             return decodeStaticLayer(group[0], videoWidth, videoHeight, rasterScale, rasterBudget)
         }
-        val bitmap = Bitmap.createBitmap(rasterWidth, rasterHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.scale(rasterWidth.toFloat() / videoWidth, rasterHeight.toFloat() / videoHeight)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        var drawn = 0
-        for (layer in group) {
-            try {
-                if (drawStaticLayer(
-                        canvas, paint, layer, videoWidth, videoHeight, rasterScale, rasterBudget
-                    )
-                ) {
-                    drawn++
+        return drawIntoFrame(
+            rasterWidth, rasterHeight, videoWidth, videoHeight
+        ) { canvas, paint ->
+            var drawn = 0
+            for (layer in group) {
+                try {
+                    if (drawStaticLayer(
+                            canvas, paint, layer, videoWidth, videoHeight,
+                            rasterScale, rasterBudget
+                        )
+                    ) {
+                        drawn++
+                    }
+                } catch (e: Exception) {
+                    Log.e(RENDER_TAG, "Failed to decode image layer: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.e(RENDER_TAG, "Failed to decode image layer: ${e.message}")
             }
+            drawn > 0
         }
-        if (drawn == 0) {
-            bitmap.recycle()
-            return null
-        }
-        val toFrame = Matrix().apply {
-            setScale(videoWidth.toFloat() / rasterWidth, videoHeight.toFloat() / rasterHeight)
-        }
-        return PlacedPicture(bitmap, toFrame)
     } catch (e: Exception) {
         Log.e(RENDER_TAG, "Failed to draw ${group.size} static layers: ${e.message}")
         return null
     }
+}
+
+/**
+ * [picture], or when it takes more memory than an image of the frame,
+ * [rasterWidth] x [rasterHeight], a copy drawn into one, which drops only what
+ * lies outside the frame: a layer decoded larger, laid out past the frame's
+ * edges or a photo at its own resolution. [picture] is left to the caller.
+ *
+ * Only a picture kept from one slice to the next is fitted, so one drawn once
+ * costs no second draw. Fitted mid-render like [groupPicture]: when the copy
+ * fails, [picture] is kept as it is.
+ */
+private fun fitIntoFrame(
+    picture: PlacedPicture,
+    rasterWidth: Int,
+    rasterHeight: Int,
+    videoWidth: Int,
+    videoHeight: Int,
+): PlacedPicture {
+    if (picture.bitmap.allocationByteCount <= rasterWidth.toLong() * rasterHeight * 4) {
+        return picture
+    }
+    return try {
+        drawIntoFrame(rasterWidth, rasterHeight, videoWidth, videoHeight) { canvas, paint ->
+            canvas.drawBitmap(picture.bitmap, picture.matrix, paint)
+            true
+        } ?: picture
+    } catch (e: Exception) {
+        Log.e(RENDER_TAG, "Failed to fit a static layer into the frame: ${e.message}")
+        picture
+    }
+}
+
+/**
+ * An image of the frame, [rasterWidth] x [rasterHeight], that [draw] draws on
+ * through a canvas laid out in frame pixels, placed back over the frame; `null`
+ * when [draw] returns false. The image is freed when [draw] fails.
+ */
+private fun drawIntoFrame(
+    rasterWidth: Int,
+    rasterHeight: Int,
+    videoWidth: Int,
+    videoHeight: Int,
+    draw: (Canvas, Paint) -> Boolean,
+): PlacedPicture? {
+    val bitmap = Bitmap.createBitmap(rasterWidth, rasterHeight, Bitmap.Config.ARGB_8888)
+    try {
+        val canvas = Canvas(bitmap)
+        canvas.scale(rasterWidth.toFloat() / videoWidth, rasterHeight.toFloat() / videoHeight)
+        if (!draw(canvas, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))) {
+            bitmap.recycle()
+            return null
+        }
+    } catch (e: Throwable) {
+        bitmap.recycle()
+        throw e
+    }
+    val toFrame = Matrix().apply {
+        setScale(videoWidth.toFloat() / rasterWidth, videoHeight.toFloat() / rasterHeight)
+    }
+    return PlacedPicture(bitmap, toFrame)
 }
 
 /**
@@ -1522,11 +1580,7 @@ private fun placeOverlay(
     val grownHeight = (rotatedOverlay.height * overlayScaleY).roundToInt()
 
     val overlaySettings = if (isStretched) {
-        StaticOverlaySettings.Builder()
-            .setOverlayFrameAnchor(0f, 0f)
-            .setBackgroundFrameAnchor(0f, 0f)
-            .setScale(overlayScaleX, overlayScaleY)
-            .build()
+        stretchedOverlaySettings(raster)
     } else {
         // Media3 rejects an anchor outside [-1, 1], which dropped a layer
         // centred off the frame; its position is split across both anchors
@@ -1556,6 +1610,15 @@ private fun placeOverlay(
         rasterScaleY = overlayScaleY,
     )
 }
+
+/** Where a layer [raster] stretches over the whole frame goes on it. */
+@UnstableApi
+private fun stretchedOverlaySettings(raster: OverlayRaster): StaticOverlaySettings =
+    StaticOverlaySettings.Builder()
+        .setOverlayFrameAnchor(0f, 0f)
+        .setBackgroundFrameAnchor(0f, 0f)
+        .setScale(raster.scaleX, raster.scaleY)
+        .build()
 
 /**
  * Rotates [bitmap] clockwise by [degrees] around its center.

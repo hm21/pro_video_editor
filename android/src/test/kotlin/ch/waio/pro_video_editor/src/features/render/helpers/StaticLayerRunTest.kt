@@ -192,6 +192,24 @@ internal class StaticLayerRunTest {
     }
 
     @Test
+    fun overlaysFromZeroAndFromTheStartShareAnEffect() {
+        // A run of static layers shows from -1 when its first slice starts
+        // at 0; a layer after it may still say 0.
+        val effects = mutableListOf<Effect>()
+        val batch = OverlayBatch(effects)
+
+        batch.add(overlay(), 0L, 1_000L)
+        batch.add(overlay(), -1L, 1_000L)
+        batch.add(overlay(), -1L, -1L)
+        batch.add(overlay(), 0L, -1L)
+        batch.flush()
+
+        assertEquals(2, effects.size)
+        assertIs<TimestampWrapper>(effects[0])
+        assertIs<OverlayEffect>(effects[1])
+    }
+
+    @Test
     fun anOverlayThatIsNeverShownIsLeftOut() {
         val effects = mutableListOf<Effect>()
         val batch = OverlayBatch(effects)

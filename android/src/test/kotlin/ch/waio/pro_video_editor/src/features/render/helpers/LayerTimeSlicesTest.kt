@@ -2,12 +2,13 @@ package ch.waio.pro_video_editor.src.features.render.helpers
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * Pins how a run of static layers over different time ranges is cut into
- * slices, and which pictures a slice keeps for the next one.
+ * slices, how each slice is drawn, and which pictures are kept between them.
  */
 internal class LayerTimeSlicesTest {
 
@@ -23,6 +24,10 @@ internal class LayerTimeSlicesTest {
     fun shownTimeRange_isNullForARangeThatShowsNoFrame() {
         assertNull(shownTimeRange(1_000L, 1_000L))
         assertNull(shownTimeRange(1_000L, 500L))
+        // As OverlayBatch skips them: one microsecond cannot be wrapped, and a
+        // start before -1 is not a time.
+        assertNull(shownTimeRange(1_000L, 1_001L))
+        assertNull(shownTimeRange(-5L, 1_000L))
     }
 
     @Test
@@ -31,7 +36,7 @@ internal class LayerTimeSlicesTest {
         val b = 1_000L until 2_000L
 
         assertEquals(
-            listOf(0..1, 2..2, 3..4),
+            listOf(listOf(0, 1), listOf(2), listOf(3, 4)),
             sameRangeGroups(listOf(a, a, b, a, a)),
         )
     }
@@ -39,9 +44,17 @@ internal class LayerTimeSlicesTest {
     @Test
     fun sameRangeGroups_leaveOutRangesThatShowNoFrame() {
         val a = 0L until 1_000L
+        val b = 1_000L until 2_000L
 
-        assertEquals(listOf(1..1, 3..3), sameRangeGroups(listOf(null, a, null, a)))
+        assertEquals(listOf(listOf(1), listOf(3)), sameRangeGroups(listOf(null, a, null, b)))
         assertTrue(sameRangeGroups(listOf(null, null)).isEmpty())
+    }
+
+    @Test
+    fun sameRangeGroups_doNotSplitAroundARangeThatShowsNoFrame() {
+        val a = 0L until 1_000L
+
+        assertEquals(listOf(listOf(0, 2)), sameRangeGroups(listOf(a, null, a)))
     }
 
     @Test
@@ -106,38 +119,132 @@ internal class LayerTimeSlicesTest {
 
     @Test
     fun sliceAt_findsEveryFrameOfAFrameByFrameAnimation() {
-        val frames = 180
-        fun frameStart(i: Int) = i * 1_000_000L / 30
-        val slices = layerSlices(List(frames) { frameStart(it) until frameStart(it + 1) })
+        val slices = layerSlices(frameRanges(180))
 
-        assertEquals(frames, slices.size)
-        for (i in 0 until frames) {
+        assertEquals(180, slices.size)
+        for (i in 0 until 180) {
             assertEquals(i, sliceAt(slices, frameStart(i)))
             assertEquals(i, sliceAt(slices, frameStart(i + 1) - 1))
         }
     }
 
-    /** Pictures named by group, recording what was built and released. */
+    @Test
+    fun staticRunPlan_skipsARunThatNeverShows() {
+        assertEquals(StaticRunPlan.NeverShown, staticRunPlan(listOf(null, null)))
+    }
+
+    @Test
+    fun staticRunPlan_drawsTheOnlyLayerShownOnItsOwn() {
+        assertEquals(
+            StaticRunPlan.OneLayer(1),
+            staticRunPlan(listOf(null, 0L until 1_000L, null)),
+        )
+    }
+
+    @Test
+    fun staticRunPlan_drawsLayersOverOneRangeIntoOneImage() {
+        val a = 0L until 1_000L
+
+        assertEquals(StaticRunPlan.OneImage(listOf(0, 2)), staticRunPlan(listOf(a, null, a)))
+    }
+
+    @Test
+    fun staticRunPlan_slicesLayersOverDifferentRanges() {
+        val plan = assertIs<StaticRunPlan.Sliced>(
+            staticRunPlan(listOf(500L until 1_000L, 500L until 1_000L, 1_000L until 2_000L))
+        )
+
+        assertEquals(listOf(listOf(0, 1), listOf(2)), plan.groups)
+        assertEquals(
+            listOf(LayerSlice(500L, 1_000L, listOf(0)), LayerSlice(1_000L, 2_000L, listOf(1))),
+            plan.slices,
+        )
+        assertEquals(500L, plan.startUs)
+        assertEquals(2_000L, plan.endUs)
+    }
+
+    @Test
+    fun staticRunPlan_showsARunFromTheStartToTheEndWithoutBounds() {
+        // -1 needs no timestamp wrapper, which holds a texture of its own.
+        val plan = assertIs<StaticRunPlan.Sliced>(
+            staticRunPlan(listOf(0L until 1_000L, 500L until Long.MAX_VALUE))
+        )
+
+        assertEquals(-1L, plan.startUs)
+        assertEquals(-1L, plan.endUs)
+    }
+
+    @Test
+    fun sliceDrawing_drawsEverythingOnAClearedImageAtFirst() {
+        assertEquals(SliceDrawing(clear = true, groups = listOf(0, 1)), sliceDrawing(null, listOf(0, 1)))
+    }
+
+    @Test
+    fun sliceDrawing_drawsOnlyWhatIsAddedOnTop() {
+        assertEquals(
+            SliceDrawing(clear = false, groups = listOf(2)),
+            sliceDrawing(listOf(0, 1), listOf(0, 1, 2)),
+        )
+    }
+
+    @Test
+    fun sliceDrawing_drawsAgainWhenAGroupBelowChanges() {
+        // The background stays, the frame drawing above it changes.
+        assertEquals(
+            SliceDrawing(clear = true, groups = listOf(0, 2)),
+            sliceDrawing(listOf(0, 1), listOf(0, 2)),
+        )
+        // A group below another ends.
+        assertEquals(
+            SliceDrawing(clear = true, groups = listOf(1)),
+            sliceDrawing(listOf(0, 1), listOf(1)),
+        )
+    }
+
+    /**
+     * Pictures named by group, recording what was built, fitted and released,
+     * in order. A group in [fitted] fits into a copy of that size, named
+     * [FITTED] + the group.
+     */
     private class Recorder(
         budgetBytes: Long,
         private val broken: Set<Int> = emptySet(),
+        private val sizes: Map<Int, Long> = emptyMap(),
+        private val fitted: Map<Int, Long> = emptyMap(),
     ) {
-        val built = mutableListOf<Int>()
-        val released = mutableListOf<String>()
+        val events = mutableListOf<String>()
+        val built get() = events.filter { it.startsWith("build") }.map { it.substringAfter(' ').toInt() }
+        val released get() = events.filter { it.startsWith("release") }.map { it.substringAfter(' ').toInt() }
         val pictures = SlicePictures(
             budgetBytes = budgetBytes,
             build = { group ->
-                built += group
-                if (group in broken) null else "group $group"
+                events += "build $group"
+                if (group in broken) null else group
             },
-            sizeOf = { _: String -> 10L },
-            release = { released += it },
+            sizeOf = { picture: Int ->
+                if (picture >= FITTED) fitted.getValue(picture - FITTED) else sizes[picture] ?: 10L
+            },
+            release = { events += "release $it" },
+            fit = { picture ->
+                events += "fit $picture"
+                if (picture in fitted) FITTED + picture else picture
+            },
         )
 
-        fun draw(vararg groups: Int): List<String> {
-            val drawn = mutableListOf<String>()
-            pictures.forEach(groups.toList()) { drawn += it }
+        fun draw(groups: List<Int>, keep: List<Int>): List<Int> {
+            val drawn = mutableListOf<Int>()
+            pictures.forEach(groups, keep) { drawn += it }
             return drawn
+        }
+
+        /** Draws [slices] in order, as [TimeSlicedOverlay] does. */
+        fun play(slices: List<LayerSlice>) {
+            var drawn: List<Int>? = null
+            for ((index, slice) in slices.withIndex()) {
+                val drawing = sliceDrawing(drawn, slice.groups)
+                draw(drawing.groups, slices.getOrNull(index + 1)?.groups.orEmpty())
+                drawn = slice.groups
+            }
         }
     }
 
@@ -145,21 +252,32 @@ internal class LayerTimeSlicesTest {
     fun slicePictures_buildAGroupThatStaysOnScreenOnce() {
         val recorder = Recorder(budgetBytes = 100L)
 
-        assertEquals(listOf("group 0", "group 1"), recorder.draw(0, 1))
-        assertEquals(listOf("group 0", "group 2"), recorder.draw(0, 2))
-        assertEquals(listOf("group 0", "group 3"), recorder.draw(0, 3))
+        assertEquals(listOf(0, 1), recorder.draw(listOf(0, 1), keep = listOf(0, 2)))
+        assertEquals(listOf(0, 2), recorder.draw(listOf(0, 2), keep = listOf(0, 3)))
+        assertEquals(listOf(0, 3), recorder.draw(listOf(0, 3), keep = emptyList()))
 
         assertEquals(listOf(0, 1, 2, 3), recorder.built)
     }
 
     @Test
-    fun slicePictures_releaseAPictureOnceASliceNoLongerShowsIt() {
+    fun slicePictures_keepNoPictureTheNextSliceDoesNotShow() {
         val recorder = Recorder(budgetBytes = 100L)
 
-        recorder.draw(0, 1)
-        recorder.draw(0, 2)
+        recorder.draw(listOf(0, 1), keep = listOf(0, 2))
 
-        assertEquals(listOf("group 1"), recorder.released)
+        // Released as soon as it is drawn, not held for a slice.
+        assertEquals(listOf(1), recorder.released)
+    }
+
+    @Test
+    fun slicePictures_releaseWhatIsNoLongerShownBeforeBuilding() {
+        val recorder = Recorder(budgetBytes = 100L)
+
+        recorder.draw(listOf(0, 1), keep = listOf(0, 1))
+        recorder.events.clear()
+        recorder.draw(listOf(2), keep = emptyList())
+
+        assertEquals(listOf("release 0", "release 1", "build 2", "release 2"), recorder.events)
     }
 
     @Test
@@ -167,10 +285,10 @@ internal class LayerTimeSlicesTest {
         // Room for two pictures of ten bytes.
         val recorder = Recorder(budgetBytes = 20L)
 
-        recorder.draw(0, 1, 2)
-        assertEquals(listOf("group 2"), recorder.released)
+        recorder.draw(listOf(0, 1, 2), keep = listOf(0, 1, 2))
+        assertEquals(listOf(2), recorder.released)
 
-        recorder.draw(0, 1, 2)
+        recorder.draw(listOf(0, 1, 2), keep = listOf(0, 1, 2))
         assertEquals(listOf(0, 1, 2, 2), recorder.built)
     }
 
@@ -178,19 +296,91 @@ internal class LayerTimeSlicesTest {
     fun slicePictures_leaveOutAGroupThatDoesNotBuild() {
         val recorder = Recorder(budgetBytes = 100L, broken = setOf(1))
 
-        assertEquals(listOf("group 0", "group 2"), recorder.draw(0, 1, 2))
-        assertEquals(listOf("group 0", "group 2"), recorder.draw(0, 1, 2))
+        assertEquals(listOf(0, 2), recorder.draw(listOf(0, 1, 2), keep = listOf(0, 1, 2)))
+        assertEquals(listOf(0, 2), recorder.draw(listOf(0, 1, 2), keep = listOf(0, 1, 2)))
         // Not tried again on every slice.
         assertEquals(listOf(0, 1, 2), recorder.built)
+    }
+
+    @Test
+    fun slicePictures_fitOnlyWhatIsKept() {
+        val recorder = Recorder(budgetBytes = 100L, fitted = mapOf(0 to 5L, 1 to 5L))
+
+        // Each drawn as built; only the one kept is fitted, and its copy kept.
+        assertEquals(listOf(0, 1), recorder.draw(listOf(0, 1), keep = listOf(0)))
+        assertEquals(
+            listOf("build 0", "fit 0", "release 0", "build 1", "release 1"),
+            recorder.events,
+        )
+
+        recorder.events.clear()
+        assertEquals(listOf(FITTED), recorder.draw(listOf(0), keep = emptyList()))
+        assertEquals(listOf("release $FITTED"), recorder.events)
+    }
+
+    @Test
+    fun slicePictures_keepAPictureOnceItFitsTheBudget() {
+        // Built at four times the budget, fitted to half of it.
+        val recorder = Recorder(
+            budgetBytes = 20L, sizes = mapOf(0 to 80L), fitted = mapOf(0 to 10L)
+        )
+
+        recorder.draw(listOf(0), keep = listOf(0))
+        recorder.draw(listOf(0), keep = listOf(0))
+
+        assertEquals(listOf(0), recorder.built)
     }
 
     @Test
     fun slicePictures_releaseAllFreesWhatIsKept() {
         val recorder = Recorder(budgetBytes = 100L)
 
-        recorder.draw(0, 1)
+        recorder.draw(listOf(0, 1), keep = listOf(0, 1))
         recorder.pictures.releaseAll()
 
-        assertEquals(listOf("group 0", "group 1"), recorder.released)
+        assertEquals(listOf(0, 1), recorder.released)
+    }
+
+    @Test
+    fun drawingSlices_buildsEachLayerThatBuildsUpOnce() {
+        // A write-on: layer i shows from frame i to the end, each as large as
+        // the frame, so the budget holds only four of them.
+        val ranges = List(180) { frameStart(it) until Long.MAX_VALUE }
+        val recorder = Recorder(budgetBytes = 40L)
+
+        recorder.play(layerSlices(ranges))
+
+        assertEquals((0 until 180).toList(), recorder.built)
+    }
+
+    @Test
+    fun drawingSlices_buildsWhatStaysBehindAndAboveAnAnimationOnce() {
+        // Bottom to top: a background, 180 one-frame drawings and a sticker
+        // twice the frame's size, all for the whole clip. The budget is four
+        // frames.
+        val ranges = listOf(0L until frameStart(180)) + frameRanges(180) +
+                listOf(0L until frameStart(180))
+        val sticker = 181
+        val recorder = Recorder(budgetBytes = 40L, sizes = mapOf(sticker to 20L))
+
+        recorder.play(layerSlices(ranges))
+
+        assertEquals(1, recorder.built.count { it == 0 })
+        assertEquals(1, recorder.built.count { it == sticker })
+        assertEquals(182, recorder.built.size)
+        // A drawing shown for one frame is drawn once and never fitted.
+        assertEquals(
+            listOf("fit 0", "fit $sticker"),
+            recorder.events.filter { it.startsWith("fit") },
+        )
+    }
+
+    private fun frameStart(i: Int) = i * 1_000_000L / 30
+
+    private fun frameRanges(count: Int) = List(count) { frameStart(it) until frameStart(it + 1) }
+
+    private companion object {
+        /** Added to a group to name its fitted copy; see [Recorder]. */
+        const val FITTED = 1000
     }
 }
