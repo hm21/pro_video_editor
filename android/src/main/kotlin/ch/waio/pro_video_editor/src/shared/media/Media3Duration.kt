@@ -1,5 +1,6 @@
 package ch.waio.pro_video_editor.src.shared.media
 
+import RENDER_TAG
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
@@ -16,6 +17,7 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
+import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 import java.io.EOFException
 
 /**
@@ -23,8 +25,8 @@ import java.io.EOFException
  * the one a Transformer sequence lays the file out with before the next item
  * starts. For an MP4 that is its longest track by the track header, which
  * counts what plays, without the samples an edit list skips such as AAC
- * priming. Android's own MP4 extractor reports the full media length up to
- * Android 15, so its durations can run tens of milliseconds longer.
+ * priming. Android's own MP4 extractor reports the full media length on older
+ * media modules, so its durations can run tens of milliseconds longer.
  *
  * Reads no further than the extractor needs to know the duration: for an MP4
  * its `moov` box.
@@ -41,21 +43,25 @@ fun media3DurationUs(context: Context, path: String): Long {
         var input = open(dataSource, uri, 0L)
         extractor = DefaultExtractorsFactory().createExtractors(uri, emptyMap())
             .firstOrNull { candidate -> sniffs(candidate, input) }
-            ?: return C.TIME_UNSET
+            ?: return C.TIME_UNSET.also { Log.w(RENDER_TAG, "No extractor reads $path") }
         extractor.init(output)
         val positionHolder = PositionHolder()
         while (output.seekMap == null) {
             when (extractor.read(input, positionHolder)) {
                 Extractor.RESULT_CONTINUE -> Unit
                 Extractor.RESULT_SEEK -> {
+                    if (output.seekMap != null) break
                     dataSource.close()
                     input = open(dataSource, uri, positionHolder.position)
                 }
                 else -> break
             }
         }
-        return output.seekMap?.durationUs ?: C.TIME_UNSET
+        return output.seekMap?.durationUs ?: C.TIME_UNSET.also {
+            Log.w(RENDER_TAG, "No duration in $path")
+        }
     } catch (e: Exception) {
+        Log.w(RENDER_TAG, "Failed to read the duration of $path: ${e.message}")
         return C.TIME_UNSET
     } finally {
         extractor?.release()
