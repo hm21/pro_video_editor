@@ -376,13 +376,15 @@ class VideoRenderData {
   final int? maxFrameRate;
 
   /// Puts every frame of the exported video on a grid of [constantFrameRate]
-  /// frames per second, counted from its start.
+  /// frames per second, counted from its start, with no step of the grid
+  /// left without a frame up to the end of the video.
   ///
-  /// Each frame shows the last source frame that starts before the next one
-  /// does: what a player paused just before that moment shows. A source frame
-  /// a little off the grid keeps a frame of its own, a frame the source lacks
-  /// is filled by the one before it, and of two source frames within one
-  /// frame the later one shows.
+  /// On Android each frame shows the last source frame that starts before the
+  /// next one does: what a player paused just before that moment shows. A
+  /// source frame a little off the grid keeps a frame of its own, and a frame
+  /// the source lacks is filled by the one before it, up to the end of its
+  /// clip. On iOS and macOS each frame shows the source frame on screen at
+  /// its start.
   ///
   /// Use it when image layers, effects or color filters are timed to the
   /// frames of a fixed frame rate, such as a drawing shown for a single
@@ -393,8 +395,9 @@ class VideoRenderData {
   ///
   /// When `null` (default), Android keeps the source's frame times, while iOS
   /// and macOS render on a grid of 30 fps or the source's frame rate, if
-  /// higher. Cannot be combined with [maxFrameRate] or
-  /// [preserveSourceFrameTiming].
+  /// higher. Set at most one of [maxFrameRate] and [constantFrameRate]: a
+  /// release build with both renders at the constant frame rate. With
+  /// [preserveSourceFrameTiming], the render fails on iOS and macOS.
   ///
   /// **Note:** Ignored on Web, Windows and Linux.
   final int? constantFrameRate;
@@ -406,8 +409,9 @@ class VideoRenderData {
   /// the renderer's ordinary fixed composition clock unchanged.
   ///
   /// On iOS/macOS this requires exactly one forward video segment at its
-  /// original speed, without transitions, speed ramps, a layered composition
-  /// or [maxFrameRate]. Unsupported combinations fail the render.
+  /// original speed, without transitions, speed ramps, a layered composition,
+  /// [maxFrameRate] or [constantFrameRate]. Unsupported combinations fail the
+  /// render.
   /// Other platforms ignore this option.
   final bool preserveSourceFrameTiming;
 

@@ -27,17 +27,29 @@ void main() {
   int stepAt(Duration time) =>
       ((time.inMicroseconds + 1) * 30 - 1) ~/ Duration.microsecondsPerSecond;
 
-  /// Renders [source] at a constant 30 fps, as one segment or, when
-  /// [layered], as a composition of two layers of it, and reads back the
-  /// frames.
-  Future<List<LumaFrame>> render({
-    required bool layered,
+  /// Renders [source] at a constant 30 fps as [layout] lays it out, and reads
+  /// back the frames.
+  Future<List<LumaFrame>> render(
+    _Layout layout, {
     List<ImageLayer> imageLayers = const [],
   }) async {
+    final layered = layout == _Layout.composition;
     final bytes = await pve.renderVideo(
       VideoRenderData(
         outputFormat: VideoOutputFormat.mp4,
-        videoSegments: layered ? null : [VideoSegment(video: source)],
+        videoSegments: switch (layout) {
+          _Layout.oneClip => [VideoSegment(video: source)],
+          // Cut right after the two frames the source lacks: the first
+          // clip's last frame holds up to the cut.
+          _Layout.twoClips => [
+            VideoSegment(
+              video: source,
+              endTime: const Duration(milliseconds: 400),
+            ),
+            VideoSegment(video: source),
+          ],
+          _Layout.composition => null,
+        },
         composition: layered
             ? VideoComposition(
                 canvasSize: const Size(320, 180),
@@ -68,14 +80,17 @@ void main() {
         .toList();
   }
 
-  for (final layered in [false, true]) {
-    group('Constant frame rate${layered ? ' in a composition' : ''}', () {
+  for (final layout in _Layout.values) {
+    group('Constant frame rate, ${layout.label}', () {
       testWidgets('puts one frame on every step of the grid', (_) async {
-        final frames = await render(layered: layered);
+        final frames = await render(layout);
 
         // Whether the last step gets a frame depends on where the platform
         // ends the video: the source's last frame runs past 2 s.
-        expect(frames.length, inInclusiveRange(59, 61));
+        expect(
+          frames.length,
+          inInclusiveRange(layout.steps - 1, layout.steps + 1),
+        );
         expect(
           [for (final frame in frames) stepAt(frame.time)],
           [for (var i = 0; i < frames.length; i++) i],
@@ -89,9 +104,9 @@ void main() {
         // also over the steps the source has no frame of its own in.
         final white = EditorLayerImage.memory(await _whiteImage());
         final frames = await render(
-          layered: layered,
+          layout,
           imageLayers: [
-            for (var i = 0; i <= 60; i += 2)
+            for (var i = 0; i <= layout.steps; i += 2)
               ImageLayer(
                 image: white,
                 startTime: stepStart(i),
@@ -100,7 +115,10 @@ void main() {
           ],
         );
 
-        expect(frames.length, inInclusiveRange(59, 61));
+        expect(
+          frames.length,
+          inInclusiveRange(layout.steps - 1, layout.steps + 1),
+        );
         expect(
           [for (final frame in frames) _mean(frame) > 128],
           [for (var i = 0; i < frames.length; i++) i.isEven],
@@ -108,6 +126,20 @@ void main() {
       });
     });
   }
+}
+
+/// How the source is laid out in a render.
+enum _Layout {
+  oneClip('one clip', 60),
+  twoClips('two clips', 72),
+  composition('a composition of two layers', 60);
+
+  const _Layout(this.label, this.steps);
+
+  final String label;
+
+  /// The steps of the 30 fps grid the render covers in whole.
+  final int steps;
 }
 
 double _mean(LumaFrame frame) =>

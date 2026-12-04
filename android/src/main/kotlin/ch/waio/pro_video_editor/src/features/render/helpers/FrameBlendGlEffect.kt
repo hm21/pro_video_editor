@@ -37,5 +37,6 @@ private class FrameBlendOutputs(private val frameUs: Long) : OutputFrameSchedule
     override fun between(previousUs: Long, currentUs: Long, firstUs: Long): List<BlendedFrame> =
         FrameBlendSchedule.between(previousUs, currentUs, firstUs, frameUs)
 
-    override fun last(lastUs: Long): BlendedFrame = BlendedFrame(lastUs, 0f)
+    override fun last(lastUs: Long?, firstUs: Long?): List<BlendedFrame> =
+        listOfNotNull(lastUs?.let { BlendedFrame(it, 0f) })
 }

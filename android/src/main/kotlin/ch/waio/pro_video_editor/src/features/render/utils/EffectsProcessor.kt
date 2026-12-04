@@ -61,7 +61,7 @@ class EffectsProcessor {
         // and every later effect draws exactly the frames that go out: those
         // of the constant grid, or what the cap leaves. The two are exclusive.
         applyPlaybackSpeed(videoEffects, audioEffects, config.playbackSpeed)
-        if (config.constantFrameRate != null) {
+        if ((config.constantFrameRate ?: 0) > 0) {
             applyConstantFrameRate(videoEffects, config.constantFrameRate)
         } else {
             applyMaxFrameRate(videoEffects, config.maxFrameRate)

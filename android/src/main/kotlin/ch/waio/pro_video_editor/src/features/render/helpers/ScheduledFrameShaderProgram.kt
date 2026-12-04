@@ -25,10 +25,12 @@ internal interface OutputFrameSchedule {
     fun between(previousUs: Long, currentUs: Long, firstUs: Long): List<BlendedFrame>
 
     /**
-     * The output frame the last input frame of a stream, at [lastUs], goes
-     * out as, or `null` when it goes out as none.
+     * The output frames the last input frame of a stream, at [lastUs], goes
+     * out as, each a copy of it. [firstUs] is the time of the stream's first
+     * frame. Asked once per stream, also for one without frames, when both
+     * are `null`.
      */
-    fun last(lastUs: Long): BlendedFrame?
+    fun last(lastUs: Long?, firstUs: Long?): List<BlendedFrame>
 }
 
 /**
@@ -69,9 +71,9 @@ internal class ScheduledFrameShaderProgram(
     /** The clip's first frame time. */
     private var originUs = C.TIME_UNSET
 
-    /** Where the stream's last frame goes out, once asked; see [drain]. */
-    private var lastFrame: BlendedFrame? = null
-    private var lastFrameAsked = false
+    /** Where the stream's last frame still goes out, once asked; see [drain]. */
+    private val lastFrames = ArrayDeque<BlendedFrame>()
+    private var lastFramesAsked = false
 
     /** Output frames still to draw, mixing [previous] towards [held]. */
     private val pending = ArrayDeque<BlendedFrame>()
@@ -145,8 +147,8 @@ internal class ScheduledFrameShaderProgram(
         heldUs = C.TIME_UNSET
         previousUs = C.TIME_UNSET
         originUs = C.TIME_UNSET
-        lastFrame = null
-        lastFrameAsked = false
+        lastFrames.clear()
+        lastFramesAsked = false
         endOfStreamRequested = false
         freeOutputs += usedOutputs.filterNot { it in retiredOutputs }
         usedOutputs.clear()
@@ -195,27 +197,26 @@ internal class ScheduledFrameShaderProgram(
         }
 
         if (!endOfStreamRequested) return
-        if (previousUs != C.TIME_UNSET) {
-            // The last frame has no frame after it to blend towards, so it
-            // goes out on its own. Asked once: the schedule may count it.
-            if (!lastFrameAsked) {
-                lastFrame = schedule.last(previousUs)
-                lastFrameAsked = true
-            }
-            val frame = lastFrame
-            if (frame != null) {
-                if (freeOutputs.isEmpty()) return
-                val output = freeOutputs.removeFirst()
-                usedOutputs += output
-                val texture = previous!!.texId
-                draw(output, texture, texture, 0f)
-                outputListener.onOutputFrameAvailable(output, frame.presentationTimeUs)
-            }
-            previousUs = C.TIME_UNSET
+        // The last frame has no frame after it to blend towards, so it goes
+        // out on its own, as often as the schedule says. Asked once, also for
+        // a stream without frames: the schedule counts the streams.
+        if (!lastFramesAsked) {
+            val lastUs = previousUs.takeIf { it != C.TIME_UNSET }
+            lastFrames += schedule.last(lastUs, lastUs?.let { originUs })
+            lastFramesAsked = true
         }
+        while (lastFrames.isNotEmpty() && freeOutputs.isNotEmpty()) {
+            val frame = lastFrames.removeFirst()
+            val output = freeOutputs.removeFirst()
+            usedOutputs += output
+            val texture = previous!!.texId
+            draw(output, texture, texture, 0f)
+            outputListener.onOutputFrameAvailable(output, frame.presentationTimeUs)
+        }
+        if (lastFrames.isNotEmpty()) return
+        previousUs = C.TIME_UNSET
         originUs = C.TIME_UNSET
-        lastFrame = null
-        lastFrameAsked = false
+        lastFramesAsked = false
         endOfStreamRequested = false
         outputListener.onCurrentOutputStreamEnded()
     }

@@ -18,11 +18,19 @@ import androidx.media3.effect.GlShaderProgram
  *
  * One instance goes into every clip of a render, after the speed changes, so
  * it sees the output timeline, and its schedule carries on across the clips.
+ * The builder of the render tells it where they end, with [setStreamEnds].
  */
 @UnstableApi
 class ConstantFrameRateGlEffect(frameRate: Int) : GlEffect {
 
     private val schedule = ConstantFrameRateSchedule(frameRate)
+
+    /**
+     * Where each clip of a sequence, or the composed stream of a layered
+     * composition, ends on the output timeline, in order, so a clip's last
+     * frame holds up to its end; see [ConstantFrameRateSchedule].
+     */
+    fun setStreamEnds(endsUs: List<Long>) = schedule.setStreamEnds(endsUs)
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
         ScheduledFrameShaderProgram(schedule, useHdr)

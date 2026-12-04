@@ -3,7 +3,6 @@ package ch.waio.pro_video_editor.src.features.render.helpers
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 
 internal class ConstantFrameRateScheduleTest {
 
@@ -13,9 +12,15 @@ internal class ConstantFrameRateScheduleTest {
     /**
      * Feeds [streams] of source frame times through one schedule, each list a
      * clip of its own, as the shader program does, and returns the output.
+     * [endsUs] are where the clips end, if the schedule is to know.
      */
-    private fun play(vararg streams: List<Long>, frameRate: Int = 30): List<Out> {
+    private fun play(
+        vararg streams: List<Long>,
+        frameRate: Int = 30,
+        endsUs: List<Long> = emptyList(),
+    ): List<Out> {
         val schedule = ConstantFrameRateSchedule(frameRate)
+        schedule.setStreamEnds(endsUs)
         val out = mutableListOf<Out>()
         var source = 0
         for (times in streams) {
@@ -24,7 +29,12 @@ internal class ConstantFrameRateScheduleTest {
                     .forEach { out += Out(it.presentationTimeUs, source) }
                 source++
             }
-            schedule.last(times.last())?.let { out += Out(it.presentationTimeUs, source) }
+            if (times.isEmpty()) {
+                schedule.last(null, null)
+                continue
+            }
+            schedule.last(times.last(), times.first())
+                .forEach { out += Out(it.presentationTimeUs, source) }
             source++
         }
         return out
@@ -106,28 +116,103 @@ internal class ConstantFrameRateScheduleTest {
 
     @Test
     fun aSlowSource_repeatsEachFrameOnEveryOutputFrameItCovers() {
-        // 10 fps, as a camera's low-light boost records.
+        // 10 fps, as a camera's low-light boost records; the last frame holds
+        // up to the end of the clip.
         val times = List(4) { it * 100_000L }
+        val out = play(times, endsUs = listOf(400_000L))
 
-        assertEquals(
-            listOf(0, 0, 0, 1, 1, 1, 2, 2, 2, 3),
-            play(times).map { it.source },
-        )
-        assertEquals(grid(10), play(times).map { it.timeUs })
+        assertEquals(listOf(0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3), out.map { it.source })
+        assertEquals(grid(12), out.map { it.timeUs })
     }
 
     @Test
-    fun theNextClip_takesNoOutputFrameTheLastOneFilled() {
-        // The first clip's last frame lands in the output frame the next
-        // clip's first frame starts in: it keeps it, and the next clip goes
-        // on from the following one.
+    fun withoutTheEnds_theLastFrameOnlyGetsTheOutputFrameItStartsIn() {
+        val times = List(4) { it * 100_000L }
+
+        assertEquals(listOf(0, 0, 0, 1, 1, 1, 2, 2, 2, 3), play(times).map { it.source })
+    }
+
+    @Test
+    fun theOutputFrameACutFallsIn_showsTheNextClipsFirstFrame() {
+        // The cut at 90 ms falls in output frame 2. The next clip's first
+        // frame starts at the cut, before output frame 3: frame 2 shows it,
+        // and the first clip's last frame, in the same output frame, none.
         val first = listOf(0L, 33_400L, 66_800L)
         val second = listOf(90_000L, 123_400L, 156_800L)
 
-        val out = play(first, second)
+        val out = play(first, second, endsUs = listOf(90_000L, 190_000L))
+
+        assertEquals(grid(6), out.map { it.timeUs })
+        assertEquals(listOf(0, 1, 3, 4, 5, 5), out.map { it.source })
+    }
+
+    @Test
+    fun aSlowClip_holdsItsLastFrameUpToTheCut() {
+        // 1 s at 10 fps, then a 30 fps clip: output frames 27 to 29 show the
+        // first clip's last frame, not a gap.
+        val slow = List(10) { it * 100_000L }
+        val next = List(3) { 1_000_000L + it * 1_000_000L / 30 }
+
+        val out = play(slow, next, endsUs = listOf(1_000_000L, 1_100_000L))
+
+        assertEquals(grid(33), out.map { it.timeUs })
+        assertEquals(List(30) { it / 3 } + listOf(10, 11, 12), out.map { it.source })
+    }
+
+    @Test
+    fun aClipWhoseLastFrameWasDropped_holdsTheFrameBeforeItUpToTheCut() {
+        val first = grid(30).dropLast(1)
+        val second = List(2) { 1_000_000L + it * 1_000_000L / 30 }
+
+        val out = play(first, second, endsUs = listOf(1_000_000L, 1_066_666L))
+
+        assertEquals(grid(32), out.map { it.timeUs })
+        assertEquals(List(29) { it } + listOf(28, 29, 30), out.map { it.source })
+    }
+
+    @Test
+    fun aLateFirstFrame_alsoShowsOnTheOutputFramesBeforeIt() {
+        // 23 ms late at 60 fps: output frame 0 shows it too.
+        val times = List(3) { 23_000L + it * 1_000_000L / 60 }
+
+        val out = play(times, frameRate = 60, endsUs = listOf(73_000L))
+
+        assertEquals(grid(5, 60), out.map { it.timeUs })
+        assertEquals(listOf(0, 0, 1, 2, 2), out.map { it.source })
+    }
+
+    @Test
+    fun theLastClip_holdsItsLastFrameOnEveryOutputFrameBeforeTheEnd() {
+        // The render ends at 150 ms, in output frame 4.
+        val out = play(grid(3), endsUs = listOf(150_000L))
 
         assertEquals(grid(5), out.map { it.timeUs })
-        assertEquals(listOf(0, 1, 2, 4, 5), out.map { it.source })
+        assertEquals(listOf(0, 1, 2, 2, 2), out.map { it.source })
+    }
+
+    @Test
+    fun aClipWithoutFrames_stillCountsAsOne() {
+        // The middle clip puts out nothing; the last one still ends where
+        // the last end says, and the gap before it shows its first frame.
+        val out = play(
+            listOf(0L, 33_333L),
+            emptyList(),
+            listOf(100_000L, 133_333L),
+            endsUs = listOf(66_666L, 100_000L, 166_666L),
+        )
+
+        assertEquals(grid(5), out.map { it.timeUs })
+        assertEquals(listOf(0, 1, 2, 2, 3), out.map { it.source })
+    }
+
+    @Test
+    fun clipsMedia3RanTogether_endWhereTheLastOneEnds() {
+        // Two clips' frames came as one stream: its last frame is past the
+        // first end, so the stream ends with the render.
+        val out = play(grid(10), endsUs = listOf(166_666L, 400_000L))
+
+        assertEquals(grid(12), out.map { it.timeUs })
+        assertEquals(List(10) { it } + listOf(9, 9), out.map { it.source })
     }
 
     @Test
@@ -138,12 +223,12 @@ internal class ConstantFrameRateScheduleTest {
     }
 
     @Test
-    fun last_putsTheFrameOutWhereItStarts() {
+    fun last_withoutTheEnds_putsTheFrameOutWhereItStarts() {
         val schedule = ConstantFrameRateSchedule(30)
 
-        assertEquals(BlendedFrame(33_333L, 0f), schedule.last(50_000L))
+        assertEquals(listOf(BlendedFrame(33_333L, 0f)), schedule.last(50_000L, 0L))
         // Already out: nothing more for the same output frame.
-        assertNull(schedule.last(60_000L))
+        assertEquals(emptyList(), schedule.last(60_000L, 0L))
     }
 
     @Test

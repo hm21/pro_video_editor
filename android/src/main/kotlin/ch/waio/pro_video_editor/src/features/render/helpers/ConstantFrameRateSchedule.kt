@@ -1,5 +1,6 @@
 package ch.waio.pro_video_editor.src.features.render.helpers
 
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -13,9 +14,16 @@ import java.util.concurrent.atomic.AtomicLong
  * own output frame; one the camera dropped is filled by the frame before it,
  * and of two frames in one output frame the later one shows.
  *
- * One schedule runs through every clip of a render, so a clip never puts out
- * an output frame the one before it already put out, and the output frames
- * of a render only ever move forward.
+ * One schedule runs through every stream of a render, in order: the clips of
+ * a sequence, or the one composed stream of a layered composition. The
+ * output frames only ever move forward, and none is left out:
+ * - A clip's last frame holds up to the end of the clip, given by
+ *   [setStreamEnds]: over every output frame that ends by then, and on the
+ *   last stream over every one that starts before the end of the render.
+ * - The output frames before a stream's first frame, the one the cut to it
+ *   falls in or those a late first frame leaves, show that first frame.
+ *
+ * For an export: a seek would need the frames behind the ones put out.
  */
 internal class ConstantFrameRateSchedule(private val frameRate: Int) : OutputFrameSchedule {
 
@@ -23,8 +31,24 @@ internal class ConstantFrameRateSchedule(private val frameRate: Int) : OutputFra
         require(frameRate > 0) { "frameRate must be positive, was $frameRate" }
     }
 
-    /** The index of the last output frame put out, across clips. */
-    private val lastIndex = AtomicLong(Long.MIN_VALUE)
+    /** Where each stream ends on the output timeline, in order; see [setStreamEnds]. */
+    @Volatile
+    private var streamEndsUs: List<Long> = emptyList()
+
+    /** How many streams have ended. */
+    private val streamsEnded = AtomicInteger(0)
+
+    /** The first output frame not put out yet. */
+    private val nextIndex = AtomicLong(0)
+
+    /**
+     * Sets where each stream of the render ends on the output timeline, in
+     * the order they play. Without them a stream's last frame only gets the
+     * output frame it starts in.
+     */
+    fun setStreamEnds(endsUs: List<Long>) {
+        streamEndsUs = endsUs.toList()
+    }
 
     /** When output frame [index] starts, cut down to the microsecond. */
     fun frameTimeUs(index: Long): Long = Math.floorDiv(index * MICROS, frameRate.toLong())
@@ -36,25 +60,48 @@ internal class ConstantFrameRateSchedule(private val frameRate: Int) : OutputFra
     /**
      * The output frames that show the source frame at [previousUs], given that
      * the next one starts at [currentUs]: every output frame that ends after
-     * the first and no later than the second starts.
+     * the first and no later than the second starts, and for a stream's first
+     * frame, at [firstUs], also those before it not out yet.
      */
-    override fun between(previousUs: Long, currentUs: Long, firstUs: Long): List<BlendedFrame> =
-        putOut(frameIndexAt(previousUs), frameIndexAt(currentUs) - 1)
+    override fun between(previousUs: Long, currentUs: Long, firstUs: Long): List<BlendedFrame> {
+        val from = if (previousUs == firstUs) nextIndex.get() else frameIndexAt(previousUs)
+        return putOut(from, frameIndexAt(currentUs) - 1)
+    }
 
     /**
-     * The output frame the last frame of a clip, at [lastUs], shows on: the
-     * one it starts in, unless that is out already.
+     * The output frames the last frame of a stream, at [lastUs], shows on: the
+     * one it starts in and those up to the end of its stream. [firstUs] is the
+     * stream's first frame; both are `null` for a stream without frames, which
+     * still counts as one.
      */
-    override fun last(lastUs: Long): BlendedFrame? {
-        val index = frameIndexAt(lastUs)
-        return putOut(index, index).firstOrNull()
+    override fun last(lastUs: Long?, firstUs: Long?): List<BlendedFrame> {
+        val ends = streamEndsUs
+        var stream = streamsEnded.getAndIncrement()
+        if (lastUs == null) return emptyList()
+        // Streams Media3 ran together end once: catch up with the time. A
+        // whole output frame of slack, as the ends are worked out from the
+        // clips and may be a little off.
+        while (stream < ends.size - 1 && lastUs >= ends[stream] + frameTimeUs(1)) {
+            stream++
+            streamsEnded.incrementAndGet()
+        }
+        val own = frameIndexAt(lastUs)
+        val to = when {
+            stream >= ends.size -> own
+            // The end of the render: every output frame that starts before it.
+            stream == ends.size - 1 -> maxOf(own, frameIndexAt(ends[stream] - 1))
+            // The cut: the output frame it falls in goes to the next stream.
+            else -> frameIndexAt(ends[stream]) - 1
+        }
+        val from = if (lastUs == firstUs) nextIndex.get() else own
+        return putOut(from, to)
     }
 
     /** Output frames [from] to [to] that are not before the start or out already. */
     private fun putOut(from: Long, to: Long): List<BlendedFrame> {
-        val first = maxOf(from, 0L, lastIndex.get() + 1)
+        val first = maxOf(from, nextIndex.get())
         if (first > to) return emptyList()
-        lastIndex.set(to)
+        nextIndex.set(to + 1)
         return (first..to).map { BlendedFrame(frameTimeUs(it), 0f) }
     }
 

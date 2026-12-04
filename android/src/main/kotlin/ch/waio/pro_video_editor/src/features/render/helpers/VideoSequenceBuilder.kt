@@ -390,6 +390,23 @@ class VideoSequenceBuilder(
         // times run up to.
         videoEffects = resolveOpenEndedVideoEffectFades(videoEffects) { calculateTotalDuration() }
 
+        // A constant frame rate holds each clip's last frame up to the clip's
+        // end, which only the clips tell.
+        val constantFrameRates = videoEffects.filterIsInstance<ConstantFrameRateGlEffect>()
+        if (constantFrameRates.isNotEmpty()) {
+            var endUs = 0L
+            val clipEndsUs = timelineClips.map { clip ->
+                endUs += VideoTimelineDurationCalculator.renderedClipDurationUs(
+                    sourceDurationUs = clipSourceDurationUs(clip),
+                    clipPlaybackSpeed = clip.playbackSpeed,
+                    globalPlaybackSpeed = globalPlaybackSpeed,
+                    clipSpeedRamp = clip.speedRamp,
+                )
+                endUs
+            }
+            constantFrameRates.forEach { it.setStreamEnds(clipEndsUs) }
+        }
+
         // Prepare normalized audio effects with channel mixing if needed
         val normalizedAudioEffects = if (needsAudioNormalization) {
             Log.d(RENDER_TAG, "Adding ChannelMixingAudioProcessor to normalize audio to stereo")
