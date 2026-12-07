@@ -229,7 +229,7 @@ data class VideoEffectFrame(
 /**
  * One video effect: a looping table of [VideoEffectFrame]s, played back at
  * [frameRate] from [startUs] until [endUs] (exclusive), faded in over
- * [fadeInUs] and out over [fadeOutUs].
+ * [fadeInUs] and out over [fadeOutUs], and scaled by [strengthCurve].
  *
  * Mirrors the Dart `VideoEffect`, whose `frameAt` picks the same frame for the
  * same time, so a preview and this render agree.
@@ -239,6 +239,10 @@ data class VideoEffectFrame(
  * [withVideoEnd] has told it; without it the effect does not fade out. A
  * triggered effect's [endUs] is where its table ends, which can come before
  * its window does, so the two ends are kept apart.
+ *
+ * The [strengthCurve], the Dart `VideoEffect.strengthCurve`, gives the share
+ * of the effect's strength at each time on the render timeline, the same
+ * piecewise straight line as a [VolumeCurve]; null keeps it at full strength.
  */
 class VideoEffectConfig(
     val startUs: Long?,
@@ -249,6 +253,7 @@ class VideoEffectConfig(
     val fadeOutUs: Long = 0L,
     val fadeEndUs: Long? = null,
     val videoEndUs: Long? = null,
+    val strengthCurve: VolumeCurve? = null,
 ) {
     /**
      * Whether the effect fades and its window runs to the end of the video,
@@ -267,6 +272,7 @@ class VideoEffectConfig(
         fadeOutUs = fadeOutUs,
         fadeEndUs = fadeEndUs,
         videoEndUs = videoEndUs,
+        strengthCurve = strengthCurve,
     )
 
     /** The frame at [timeUs] on the render timeline, or null when inactive. */
@@ -277,16 +283,17 @@ class VideoEffectConfig(
         val localUs = max(0L, timeUs - (startUs ?: 0L))
         val bucket = localUs * frameRate / 1_000_000L
         val frame = frames[(bucket % frames.size).toInt()]
-        if (fadeInUs <= 0L && fadeOutUs <= 0L) return frame
+        val curve = strengthCurve
+        if (fadeInUs <= 0L && fadeOutUs <= 0L && curve == null) return frame
         val windowEndUs = fadeEndUs ?: videoEndUs
-        return frame.faded(
-            fadeAt(
-                localUs = localUs,
-                fadeInUs = fadeInUs,
-                fadeOutUs = fadeOutUs,
-                windowUs = windowEndUs?.let { it - (startUs ?: 0L) },
-            )
+        val fade = fadeAt(
+            localUs = localUs,
+            fadeInUs = fadeInUs,
+            fadeOutUs = fadeOutUs,
+            windowUs = windowEndUs?.let { it - (startUs ?: 0L) },
         )
+        // As the Dart `frameAt`: the fades times the curve at this time.
+        return frame.faded(fade * (curve?.volumeAt(timeUs.toDouble()) ?: 1.0))
     }
 
     companion object {
@@ -353,6 +360,7 @@ class VideoEffectConfig(
                 fadeInUs = (map["fadeInUs"] as? Number)?.toLong() ?: 0L,
                 fadeOutUs = (map["fadeOutUs"] as? Number)?.toLong() ?: 0L,
                 fadeEndUs = (map["fadeEndUs"] as? Number)?.toLong(),
+                strengthCurve = VolumeCurve.fromChannel(map["strengthCurve"]),
             )
         }
     }

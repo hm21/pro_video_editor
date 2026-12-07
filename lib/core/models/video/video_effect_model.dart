@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'package:pro_video_editor/core/models/video/video_effect_frame_model.dart';
+import 'package:pro_video_editor/core/models/video/video_effect_strength_curve_model.dart';
 import 'package:pro_video_editor/core/utils/video_effect_frames.dart';
 import 'package:pro_video_editor/shared/models/time_range_mixin.dart';
 import 'package:pro_video_editor/shared/utils/parser/double_parser.dart';
@@ -113,7 +114,9 @@ enum VideoEffectType {
 /// Their animation starts at [startTime] and repeats, after at most 20
 /// seconds. With [triggers], the effect fires on given points in time
 /// instead, for example on the beats of a song. With [fadeIn] and [fadeOut]
-/// it eases in and out instead of switching on and off at full strength.
+/// it eases in and out instead of switching on and off at full strength, and
+/// with a [strengthCurve] its strength follows the curve, for example how
+/// loud the video's sound is.
 ///
 /// ```dart
 /// VideoRenderData(
@@ -143,6 +146,7 @@ class VideoEffect with TimeRangeMixin {
     this.params = const {},
     this.fadeIn = Duration.zero,
     this.fadeOut = Duration.zero,
+    this.strengthCurve,
   }) : assert(
          intensity >= 0 && intensity <= 1,
          'intensity must be between 0 and 1',
@@ -157,6 +161,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.glitch,
          intensity: intensity,
@@ -166,6 +171,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.rgbSplit] effect.
@@ -177,6 +183,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.rgbSplit,
          intensity: intensity,
@@ -186,6 +193,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.vhs] effect.
@@ -197,6 +205,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.vhs,
          intensity: intensity,
@@ -206,6 +215,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.tvStatic] effect.
@@ -217,6 +227,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.tvStatic,
          intensity: intensity,
@@ -226,6 +237,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.pixelPulse] effect.
@@ -237,6 +249,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.pixelPulse,
          intensity: intensity,
@@ -246,6 +259,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.pixelate] effect.
@@ -257,6 +271,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.pixelate,
          intensity: intensity,
@@ -266,6 +281,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.oldFilm] effect.
@@ -277,6 +293,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.oldFilm,
          intensity: intensity,
@@ -286,6 +303,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.strobe] effect.
@@ -297,6 +315,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.strobe,
          intensity: intensity,
@@ -306,6 +325,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.negativeFlash] effect.
@@ -317,6 +337,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.negativeFlash,
          intensity: intensity,
@@ -326,6 +347,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.vignette] effect.
@@ -337,6 +359,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.vignette,
          intensity: intensity,
@@ -346,6 +369,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.blockGlitch] effect.
@@ -357,6 +381,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.blockGlitch,
          intensity: intensity,
@@ -366,6 +391,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.filmGrain] effect.
@@ -377,6 +403,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.filmGrain,
          intensity: intensity,
@@ -386,6 +413,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.signalInterference] effect.
@@ -397,6 +425,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.signalInterference,
          intensity: intensity,
@@ -406,6 +435,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.crt] effect.
@@ -417,6 +447,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.crt,
          intensity: intensity,
@@ -426,6 +457,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.shake] effect.
@@ -437,6 +469,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.shake,
          intensity: intensity,
@@ -446,6 +479,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.zoomPulse] effect.
@@ -457,6 +491,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.zoomPulse,
          intensity: intensity,
@@ -466,6 +501,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.mirror] effect.
@@ -477,6 +513,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.mirror,
          intensity: intensity,
@@ -486,6 +523,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.kaleidoscope] effect.
@@ -497,6 +535,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.kaleidoscope,
          intensity: intensity,
@@ -506,6 +545,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.splitScreen] effect.
@@ -517,6 +557,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.splitScreen,
          intensity: intensity,
@@ -526,6 +567,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.wave] effect.
@@ -537,6 +579,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.wave,
          intensity: intensity,
@@ -546,6 +589,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates a [VideoEffectType.glow] effect.
@@ -557,6 +601,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double> params = const {},
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    VideoEffectStrengthCurve? strengthCurve,
   }) : this(
          type: VideoEffectType.glow,
          intensity: intensity,
@@ -566,6 +611,7 @@ class VideoEffect with TimeRangeMixin {
          params: params,
          fadeIn: fadeIn,
          fadeOut: fadeOut,
+         strengthCurve: strengthCurve,
        );
 
   /// Creates an effect from [toMap]'s output.
@@ -595,6 +641,12 @@ class VideoEffect with TimeRangeMixin {
       fadeOut: Duration(
         microseconds: math.max(0, safeParseInt(map['fadeOut'])),
       ),
+      strengthCurve: switch (map['strengthCurve']) {
+        final Map<dynamic, dynamic> curve => VideoEffectStrengthCurve.fromMap(
+          Map<String, dynamic>.from(curve),
+        ),
+        _ => null,
+      },
     );
   }
 
@@ -678,6 +730,22 @@ class VideoEffect with TimeRangeMixin {
   /// Must not be negative; a release build treats a negative fade as none.
   final Duration fadeOut;
 
+  /// How strong the effect is over time, as a share of its [intensity];
+  /// `null`, the default, keeps it at its full strength.
+  ///
+  /// The curve's points lie on the same timeline as [startTime], and it
+  /// scales the strength of every frame the effect shows, the hits of
+  /// [triggers] included, as [VideoEffectFrame.faded] describes, the same way
+  /// in the preview and the export. With [fadeIn] or [fadeOut] as well, the
+  /// two multiply: a fade in starts from nothing whatever the curve says.
+  ///
+  /// A curve whose points change from frame to frame, as one that follows
+  /// how loud a sound is, can make a bright effect flicker. Keep a full swing
+  /// of a bright effect, from nothing to its full strength and back, to at
+  /// least a third of a second to stay within the three flashes a second that
+  /// WCAG 2.3.1 allows.
+  final VideoEffectStrengthCurve? strengthCurve;
+
   /// Whether the effect applies at [position].
   bool isActiveAt(Duration position) =>
       (startTime == null || position >= startTime!) &&
@@ -706,14 +774,22 @@ class VideoEffect with TimeRangeMixin {
     );
   }
 
+  /// The share of the effect's strength its [strengthCurve] lets through at
+  /// [position], from 0 (nothing) to 1 (its full strength); exactly 1 without
+  /// a curve. Does not check whether the effect is active at [position]; see
+  /// [isActiveAt].
+  double strengthAt(Duration position) =>
+      strengthCurve?.strengthAt(position) ?? 1;
+
   /// The pixel operations the effect applies at [position], or
   /// [VideoEffectFrame.none] where it is not active.
   ///
   /// [videoDuration] is where the video ends; only an effect without an
-  /// [endTime] that has a [fadeOut] needs it. See [fadeAt].
+  /// [endTime] that has a [fadeOut] needs it. See [fadeAt] and [strengthAt].
   VideoEffectFrame frameAt(Duration position, {Duration? videoDuration}) {
     if (!isActiveAt(position)) return VideoEffectFrame.none;
-    final strength = fadeAt(position, videoDuration: videoDuration);
+    final strength =
+        fadeAt(position, videoDuration: videoDuration) * strengthAt(position);
     if (!(strength > 0)) return VideoEffectFrame.none;
     final start = startTime ?? Duration.zero;
     final VideoEffectFrame frame;
@@ -763,6 +839,7 @@ class VideoEffect with TimeRangeMixin {
     Map<String, double>? params,
     Duration? fadeIn,
     Duration? fadeOut,
+    VideoEffectStrengthCurve? strengthCurve,
   }) {
     return VideoEffect(
       type: type ?? this.type,
@@ -773,14 +850,16 @@ class VideoEffect with TimeRangeMixin {
       params: params ?? this.params,
       fadeIn: fadeIn ?? this.fadeIn,
       fadeOut: fadeOut ?? this.fadeOut,
+      strengthCurve: strengthCurve ?? this.strengthCurve,
     );
   }
 
   /// Converts the effect into a map, for saving it.
   ///
   /// [params] that are NaN or infinite are left out: JSON cannot hold them,
-  /// and the effect ignores them anyway. So are fades of zero, so an effect
-  /// without fades saves as it did before they existed.
+  /// and the effect ignores them anyway. So are fades of zero and a missing
+  /// [strengthCurve], so an effect without them saves as it did before they
+  /// existed.
   Map<String, dynamic> toMap() {
     final finiteParams = {
       for (final MapEntry(:key, :value) in params.entries)
@@ -796,6 +875,7 @@ class VideoEffect with TimeRangeMixin {
       if (finiteParams.isNotEmpty) 'params': finiteParams,
       if (fadeIn > Duration.zero) 'fadeIn': fadeIn.inMicroseconds,
       if (fadeOut > Duration.zero) 'fadeOut': fadeOut.inMicroseconds,
+      if (strengthCurve case final curve?) 'strengthCurve': curve.toMap(),
     };
   }
 
@@ -812,7 +892,8 @@ class VideoEffect with TimeRangeMixin {
       listEquals(other.triggers, triggers) &&
       mapEquals(other.params, params) &&
       other.fadeIn == fadeIn &&
-      other.fadeOut == fadeOut;
+      other.fadeOut == fadeOut &&
+      other.strengthCurve == strengthCurve;
 
   @override
   int get hashCode => Object.hash(
@@ -826,13 +907,15 @@ class VideoEffect with TimeRangeMixin {
     ),
     fadeIn,
     fadeOut,
+    strengthCurve,
   );
 
   @override
   String toString() =>
       'VideoEffect(type: ${type.name}, intensity: $intensity, '
       'startTime: $startTime, endTime: $endTime, triggers: $triggers, '
-      'params: $params, fadeIn: $fadeIn, fadeOut: $fadeOut)';
+      'params: $params, fadeIn: $fadeIn, fadeOut: $fadeOut, '
+      'strengthCurve: $strengthCurve)';
 }
 
 /// The names of the [VideoEffect.params] the effects read, each with the

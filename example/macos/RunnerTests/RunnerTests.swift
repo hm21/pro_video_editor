@@ -3252,6 +3252,30 @@ class VideoEffectTests: XCTestCase {
       .withVideoEnd(1_000)
     XCTAssertEqual(plain.frame(atUs: 999), full)
   }
+
+  func testFromArgumentsReadsTheStrengthCurveAndScalesEachFrameByItTimesTheFades() {
+    let stride = VideoEffectFrame.stride
+    var values = [Double](repeating: 0, count: stride)
+    values[4] = 0.2
+    let data = values.withUnsafeBufferPointer { Data(buffer: $0) }
+    // On the composition timeline, as the Dart curve's points are.
+    let curve = [2_000_000.0, 0.0, 4_000_000.0, 1.0]
+    let curveData = curve.withUnsafeBufferPointer { Data(buffer: $0) }
+    let full = VideoEffectFrame(noise: 0.2)
+    let effect = VideoEffectConfig.fromArguments([
+      "startUs": 2_000_000, "endUs": 6_000_000, "frameRate": 24, "stride": stride,
+      "frames": FlutterStandardTypedData(float64: data),
+      "fadeOutUs": 2_000_000, "fadeEndUs": 6_000_000,
+      "strengthCurve": FlutterStandardTypedData(float64: curveData),
+    ])!
+
+    XCTAssertEqual(effect.frame(atUs: 2_000_000), VideoEffectFrame.none)
+    XCTAssertEqual(effect.frame(atUs: 3_000_000), full.faded(0.5))
+    // The curve is at full strength here, halfway through the fade out.
+    XCTAssertEqual(effect.frame(atUs: 5_000_000), full.faded(0.5))
+    // A curve survives the copy that learns where the video ends.
+    XCTAssertEqual(effect.withVideoEnd(9_000_000).frame(atUs: 3_000_000), full.faded(0.5))
+  }
 }
 
 /// The limiter that keeps a volume above 1.0 from clipping the export.
