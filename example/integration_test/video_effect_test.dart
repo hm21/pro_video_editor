@@ -580,6 +580,49 @@ void main() {
     });
   });
 
+  group('strength curve', () {
+    late EditorVideo midGrey;
+
+    setUpAll(() async {
+      midGrey = await videoFromImage(await solidPng(const Color(0xFF808080)));
+    });
+
+    // The curve's points lie on the timeline of the effect's start time, so
+    // from its start at 1 s the vignette dies away. Read from the effect's
+    // own start instead, it would grow over the same second.
+    testWidgets('a vignette follows its strength curve on the timeline of '
+        'its start time', (tester) async {
+      final plain = await render(midGrey, const []);
+      final video = await render(midGrey, [
+        VideoEffect.vignette(
+          startTime: const Duration(seconds: 1),
+          strengthCurve: VideoEffectStrengthCurve(const [
+            VideoEffectStrengthPoint(time: Duration.zero, strength: 0),
+            VideoEffectStrengthPoint(time: Duration(seconds: 1), strength: 1),
+            VideoEffectStrengthPoint(time: Duration(seconds: 2), strength: 0),
+          ]),
+        ),
+      ]);
+
+      Future<int> cornerAt(Uint8List video, int milliseconds) async => grey(
+        pixel(await frameOf(video, Duration(milliseconds: milliseconds)), 2, 2),
+      );
+
+      final untouched = await cornerAt(plain, 1000);
+      // Not started yet.
+      expect((await cornerAt(video, 800) - untouched).abs(), lessThan(8));
+      // The corner keeps about 1 - 0.98 · vignette of its grey, the vignette
+      // being 1.3 at full strength: nothing at 90 % of it, about 37 % at half
+      // and about 87 % at 10 %.
+      expect(await cornerAt(video, 1100), lessThan(untouched * 0.1));
+      expect(
+        await cornerAt(video, 1500),
+        inInclusiveRange(untouched * 0.2, untouched * 0.55),
+      );
+      expect(await cornerAt(video, 1900), greaterThan(untouched * 0.7));
+    });
+  });
+
   group('triggers', () {
     late EditorVideo darkGrey;
 
