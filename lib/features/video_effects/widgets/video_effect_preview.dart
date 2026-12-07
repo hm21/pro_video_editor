@@ -243,6 +243,7 @@ class _VideoEffectPreviewState extends State<VideoEffectPreview> {
         filter: layer.filter,
         glowShader: layer.glowShader,
         glowMatteShader: layer.glowMatteShader,
+        isolation: layer.isolation,
         glowRadius: layer.frame.glowRadius,
         child: layered,
       );
@@ -283,6 +284,11 @@ class _GroupLayer {
   /// Limits the glow to the mask, while a masked frame glows.
   ui.FragmentShader? glowMatteShader;
 
+  /// Draws the group's picture as it is, into a layer of its own, while a
+  /// masked frame glows; see [_GroupView.isolation].
+  ui.FragmentShader? isolationShader;
+  ui.ImageFilter? isolation;
+
   bool get _hasShader => shader != null || glowShader != null;
 
   /// Shows [frame] through [mask], at its state at the playhead, drawn at
@@ -316,6 +322,7 @@ class _GroupLayer {
       _replaceShader(null);
       _replaceGlowShader(null);
       _replaceGlowMatteShader(null);
+      _replaceIsolation(null);
       return had;
     }
 
@@ -347,6 +354,7 @@ class _GroupLayer {
     if (frame.glow <= 0) {
       _replaceGlowShader(null);
       _replaceGlowMatteShader(null);
+      _replaceIsolation(null);
       return true;
     }
     if (glowShader == null ||
@@ -356,10 +364,17 @@ class _GroupLayer {
     }
     if (mask == null) {
       _replaceGlowMatteShader(null);
-    } else if (glowMatteShader == null || matteChanged) {
+      _replaceIsolation(null);
+      return true;
+    }
+    if (glowMatteShader == null || matteChanged) {
       _replaceGlowMatteShader(
         _VideoEffectShader.buildMatte(matteProgram, matteImage),
       );
+    }
+    // The matte shader with an opaque matte leaves the picture as it is.
+    if (isolationShader == null) {
+      _replaceIsolation(_VideoEffectShader.buildMatte(matteProgram, _opaque));
     }
     return true;
   }
@@ -372,6 +387,7 @@ class _GroupLayer {
     _replaceShader(null);
     _replaceGlowShader(null);
     _replaceGlowMatteShader(null);
+    _replaceIsolation(null);
     _replaceMatte(null, null);
     return had;
   }
@@ -419,6 +435,16 @@ class _GroupLayer {
     }
   }
 
+  /// Like [_replaceShader], for the shader that isolates a masked glow.
+  void _replaceIsolation(ui.FragmentShader? next) {
+    final previous = isolationShader;
+    isolationShader = next;
+    isolation = next == null ? null : ui.ImageFilter.shader(next);
+    if (previous != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+  }
+
   /// Like [_replaceShader], for the matte the shaders read.
   void _replaceMatte(ui.Image? next, Size? size) {
     final previous = matte;
@@ -438,6 +464,7 @@ class _GroupView extends StatelessWidget {
     required this.filter,
     required this.glowShader,
     required this.glowMatteShader,
+    required this.isolation,
     required this.glowRadius,
     required this.child,
   });
@@ -445,6 +472,16 @@ class _GroupView extends StatelessWidget {
   final ui.ImageFilter? filter;
   final ui.FragmentShader? glowShader;
   final ui.FragmentShader? glowMatteShader;
+
+  /// A filter that leaves the picture as it is, while a masked frame glows.
+  ///
+  /// A backdrop filter's shader sees the coordinates of the layer it reads
+  /// from, which is whatever the preview is drawn into: the screen, a
+  /// [RepaintBoundary]'s image, a larger layer. Drawn through this filter,
+  /// the group gets a layer of its own, the size of the preview, so the
+  /// glow's matte is stretched over the preview and nothing else.
+  final ui.ImageFilter? isolation;
+
   final double glowRadius;
   final Widget child;
 
@@ -455,34 +492,38 @@ class _GroupView extends StatelessWidget {
     // The clip bounds the area the glow's backdrop filter reads and draws, so
     // it is only there while the frame glows. Every layer stays in the tree
     // while it is off, so the player is never remounted.
-    return ClipRect(
-      clipBehavior: glowShader == null ? Clip.none : Clip.hardEdge,
-      child: Stack(
-        alignment: Alignment.topLeft,
-        fit: StackFit.passthrough,
-        children: [
-          ImageFiltered(
-            imageFilter: filter ?? _VideoEffectPreviewState._identity,
-            enabled: filter != null,
-            child: child,
-          ),
-          Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, constraints) => BackdropFilter(
-                filterConfig: glowShader == null
-                    ? ImageFilterConfig(_VideoEffectPreviewState._identity)
-                    : _glowFilter(
-                        glowShader,
-                        glowMatteShader,
-                        glowRadius * constraints.maxHeight,
-                      ),
-                enabled: glowShader != null,
-                blendMode: BlendMode.screen,
-                child: const SizedBox.expand(),
+    return ImageFiltered(
+      imageFilter: isolation ?? _VideoEffectPreviewState._identity,
+      enabled: isolation != null,
+      child: ClipRect(
+        clipBehavior: glowShader == null ? Clip.none : Clip.hardEdge,
+        child: Stack(
+          alignment: Alignment.topLeft,
+          fit: StackFit.passthrough,
+          children: [
+            ImageFiltered(
+              imageFilter: filter ?? _VideoEffectPreviewState._identity,
+              enabled: filter != null,
+              child: child,
+            ),
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, constraints) => BackdropFilter(
+                  filterConfig: glowShader == null
+                      ? ImageFilterConfig(_VideoEffectPreviewState._identity)
+                      : _glowFilter(
+                          glowShader,
+                          glowMatteShader,
+                          glowRadius * constraints.maxHeight,
+                        ),
+                  enabled: glowShader != null,
+                  blendMode: BlendMode.screen,
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

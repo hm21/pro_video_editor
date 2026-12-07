@@ -43,17 +43,18 @@ void main() {
         shapeMask: LayerShapeMask(shape: LayerShapeMaskShape.heart),
       );
       _Player.mounts = 0;
+      // Each layer has one glow, so they count the layers.
       await tester.pumpWidget(build(const [VideoEffect.glitch()]));
-      expect(find.byType(ImageFiltered), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsOneWidget);
 
       await tester.pumpWidget(build(const [VideoEffect.glitch(), masked]));
       position.value = const Duration(milliseconds: 500);
       await tester.pump();
       // The masked effect is drawn on a layer of its own.
-      expect(find.byType(ImageFiltered), findsNWidgets(2));
+      expect(find.byType(BackdropFilter), findsNWidgets(2));
 
       await tester.pumpWidget(build(const [VideoEffect.glitch()]));
-      expect(find.byType(ImageFiltered), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsOneWidget);
       expect(find.byType(_Player), findsOneWidget);
       expect(_Player.mounts, 1);
       expect(tester.takeException(), isNull);
