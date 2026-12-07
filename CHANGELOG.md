@@ -1,6 +1,6 @@
 ## 2.59.0
-- **FEAT**: `VideoEffect.shapeMask` and `CustomVideoEffect.shapeMask` limit an effect to the inside of a `LayerShapeMask`, or its outside when inverted, with the mask's soft edge and keyframes, timed from the effect's start. Each mask is laid over the picture once per render stage, not in every shader, so a custom effect needs no changes, and an effect that reads earlier frames still reads them unmasked. `VideoEffectPreview` shows the masks too.
-- **FEAT**(android, iOS, macOS): `ShapeMaskEffectBlend` on Android and `ShapeMaskMatte` on iOS and macOS draw and blend a mask the way a render does, so a preview outside this plugin, such as a video player's, masks a custom effect as the export will.
+- **FEAT**: `VideoEffect.shapeMask` and `CustomVideoEffect.shapeMask` limit an effect to the inside of a `LayerShapeMask`, or its outside when inverted, with the mask's soft edge and keyframes timed from the effect's start, in the export and in `VideoEffectPreview`. A custom effect needs no changes.
+- **FEAT**(android, iOS, macOS): `ShapeMaskEffectBlend` (Android) and `ShapeMaskMatte` (iOS, macOS) let a preview outside this plugin, such as a video player, mask a custom effect as the export does.
 
 ## 2.58.0
 - **FEAT**: `VideoEffect.strengthCurve` lets a built-in effect's strength rise and fall over time, as a share of its intensity that runs in a straight line from one `VideoEffectStrengthPoint` to the next, the same in the preview and the export. It multiplies with the fades and scales the hits of `triggers` too, so a glow can pulse with the bass or a shake grow when someone shouts.
