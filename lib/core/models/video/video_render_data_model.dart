@@ -302,7 +302,9 @@ class VideoRenderData {
   ///
   /// With [imageBytesWithCropping] left `false`, iOS and macOS apply them
   /// after [transform]'s crop and Android before it, so an effect's sizes are
-  /// measured against a different frame when both are set.
+  /// measured against a different frame when both are set. A
+  /// [VideoEffect.shapeMask] is measured on the frame before the crop on
+  /// every platform.
   ///
   /// **Note:** Ignored on Web, Windows and Linux.
   final List<VideoEffect> effects;

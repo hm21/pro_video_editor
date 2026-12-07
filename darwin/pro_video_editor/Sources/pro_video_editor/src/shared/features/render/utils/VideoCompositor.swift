@@ -874,7 +874,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
         // turned back onto it.
         let matte = turnedBackMatte(
           shapeMask, atKeyframeUs: tUs - (stage.config.startUs ?? 0), over: extent,
-          turn: turnAfterCustomEffects)
+          turn: turnOfUprightFrame)
         output = ShapeMaskMatte.blend(rendered, over: output, matte: matte)
       } else {
         output = rendered
@@ -883,10 +883,11 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     return output
   }
 
-  /// The flip and rotation the frame still takes after the custom effects:
-  /// on the `imageBytesWithCropping` path the flip and then the rotation, on
-  /// the other the rotation and then the flip.
-  private var turnAfterCustomEffects: CGAffineTransform {
+  /// The flip and rotation the upright frame, as the custom effects see it,
+  /// takes on its way to the exported frame: on the `imageBytesWithCropping`
+  /// path the flip and then the rotation, on the other the rotation and then
+  /// the flip.
+  private var turnOfUprightFrame: CGAffineTransform {
     let flip = CGAffineTransform(scaleX: flipX ? -1 : 1, y: flipY ? -1 : 1)
     return imageBytesWithCropping
       ? flip.concatenating(quarterTurns) : quarterTurns.concatenating(flip)
@@ -928,10 +929,13 @@ class VideoCompositor: NSObject, AVVideoCompositing {
   ///
   /// Each pass draws one picture of effects; a masked one is laid over the
   /// picture before it through its mask, drawn over the turned frame. On the
-  /// path without `imageBytesWithCropping` this stage follows the crop, so a
-  /// mask there covers the cropped frame, as the effects' own sizes do.
+  /// path without `imageBytesWithCropping` this stage follows the crop and
+  /// the scale, which `uncropped` describes: the mask is drawn over the frame
+  /// before them, as on Android, and cropped and scaled along with it, while
+  /// the effects' own sizes follow the cropped frame.
   private func applyVideoEffectStage(
-    to image: CIImage, at compositionTime: CMTime, orientation: CGAffineTransform = .identity
+    to image: CIImage, at compositionTime: CMTime, orientation: CGAffineTransform = .identity,
+    uncropped: UncroppedFrame? = nil
   ) -> CIImage {
     guard !videoEffectPasses.isEmpty else { return image }
     let tUs = compositionTimeUs(compositionTime)
@@ -943,9 +947,18 @@ class VideoCompositor: NSObject, AVVideoCompositing {
         continue
       }
       guard !frame.isIdentity else { continue }
-      let extent = output.extent
-      let matte = shapeMask.matte(atKeyframeUs: tUs - pass.originUs, size: extent.size)
-        .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+      let keyframeTimeUs = tUs - pass.originUs
+      let matte: CIImage
+      if let uncropped {
+        matte = turnedBackMatte(
+          shapeMask, atKeyframeUs: keyframeTimeUs, over: uncropped.extent,
+          turn: turnOfUprightFrame
+        ).transformed(by: uncropped.toOutput)
+      } else {
+        let extent = output.extent
+        matte = shapeMask.matte(atKeyframeUs: keyframeTimeUs, size: extent.size)
+          .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+      }
       output = ShapeMaskMatte.blend(applyVideoEffect(to: output, frame), over: output, matte: matte)
     }
     return orientation.isIdentity ? output : output.transformed(by: orientation.inverted())
@@ -1422,6 +1435,11 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       outputImage = outputImage.cropped(to: imageRect)
     }
 
+    // The upright frame before the crop, which the masks of the video effects
+    // are measured on once it is turned, and what has moved it since: on the
+    // path without `imageBytesWithCropping` the effects follow the crop.
+    var uncropped = UncroppedFrame(extent: outputImage.extent, toOutput: .identity)
+
     // Cropping
     if cropX != 0 || cropY != 0 || cropWidth != nil || cropHeight != nil {
       let inputExtent = outputImage.extent
@@ -1438,12 +1456,9 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       let cropRect = CGRect(x: x, y: y, width: width, height: height)
 
       outputImage = outputImage.cropped(to: cropRect)
-      outputImage = outputImage.transformed(
-        by: CGAffineTransform(
-          translationX: -cropRect.origin.x,
-          y: -cropRect.origin.y
-
-        ))
+      let toCrop = CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y)
+      outputImage = outputImage.transformed(by: toCrop)
+      uncropped.toOutput = uncropped.toOutput.concatenating(toCrop)
       center = CGPoint(x: outputImage.extent.midX, y: outputImage.extent.midY)
     }
 
@@ -1460,6 +1475,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       let translation = CGAffineTransform(
         translationX: -rotatedExtent.origin.x, y: -rotatedExtent.origin.y)
       outputImage = rotatedImage.transformed(by: translation)
+      uncropped.toOutput = uncropped.toOutput.concatenating(rotation).concatenating(translation)
       center = CGPoint(x: outputImage.extent.midX, y: outputImage.extent.midY)
     }
 
@@ -1481,10 +1497,12 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     }
 
     outputImage = outputImage.transformed(by: transform)
+    uncropped.toOutput = uncropped.toOutput.concatenating(transform)
 
     // Apply color filter (only if NOT imageBytesWithCropping - otherwise already applied before overlay)
     if !imageBytesWithCropping {
-      outputImage = applyVideoEffectStage(to: outputImage, at: request.compositionTime)
+      outputImage = applyVideoEffectStage(
+        to: outputImage, at: request.compositionTime, uncropped: uncropped)
       outputImage = applyColorFilter(to: outputImage, at: request.compositionTime)
 
       // Apply blur
@@ -1551,6 +1569,13 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       .cropped(to: CGRect(origin: .zero, size: target))
     return scaled.composited(over: black)
   }
+}
+
+/// The upright frame before the crop, `extent`, and `toOutput`, the crop,
+/// rotation, flip and scale that have placed it in the frame since.
+private struct UncroppedFrame {
+  let extent: CGRect
+  var toOutput: CGAffineTransform
 }
 
 /// One picture of the video effects as the compositor draws it: a group of

@@ -179,6 +179,108 @@ void main() {
     });
   });
 
+  group('a shape mask', () {
+    /// The colors of the frame of [video] at [at], at [size], at [points].
+    Future<List<List<int>>> colorsAt(
+      Uint8List video,
+      Duration at,
+      List<(int, int)> points, {
+      Size size = canvas,
+    }) async {
+      final frames = await pve.getThumbnails(
+        ThumbnailConfigs(
+          video: EditorVideo.memory(video),
+          outputFormat: ThumbnailFormat.png,
+          timestamps: [at],
+          outputSize: size,
+          boxFit: ThumbnailBoxFit.cover,
+        ),
+      );
+      expect(frames, isNotEmpty, reason: 'No frame extracted from the output');
+      final codec = await instantiateImageCodec(frames.first);
+      final image = (await codec.getNextFrame()).image;
+      expect(image.width, size.width.toInt());
+      final data = (await image.toByteData())!;
+      return [
+        for (final (x, y) in points)
+          [
+            for (var c = 0; c < 3; c++)
+              data.getUint8((y * image.width + x) * 4 + c),
+          ],
+      ];
+    }
+
+    testWidgets('limits the effect to the inside of the shape', (tester) async {
+      final out = await render(red, const [
+        CustomVideoEffect(
+          id: 'example.invert',
+          shapeMask: LayerShapeMask(
+            shape: LayerShapeMaskShape.rectangle,
+            center: Offset(0.25, 0.5),
+            size: Size(0.5, 1),
+          ),
+        ),
+      ]);
+      final colors = await colorsAt(out, ms * 500, [(160, 180), (480, 180)]);
+      expect(colors[0], isCyan());
+      expect(colors[1], isRed());
+    });
+
+    // Apple runs custom effects on the upright frame, before the quarter
+    // turn: the mask still lies on the top half of the exported frame.
+    testWidgets('is measured on the turned frame', (tester) async {
+      final out = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [VideoSegment(video: red)],
+          customEffects: const [
+            CustomVideoEffect(
+              id: 'example.invert',
+              shapeMask: LayerShapeMask(
+                shape: LayerShapeMaskShape.rectangle,
+                center: Offset(0.25, 0.25),
+                size: Size(0.5, 0.5),
+              ),
+            ),
+          ],
+          transform: const ExportTransform(rotateTurns: 1, flipX: true),
+        ),
+      );
+      final colors = await colorsAt(out, ms * 500, [
+        (90, 160),
+        (270, 160),
+        (90, 480),
+      ], size: const Size(360, 640));
+      expect(colors[0], isCyan());
+      expect(colors[1], isRed());
+      expect(colors[2], isRed());
+    });
+
+    testWidgets('is measured on the frame before the crop', (tester) async {
+      final out = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [VideoSegment(video: red)],
+          customEffects: const [
+            CustomVideoEffect(
+              id: 'example.invert',
+              shapeMask: LayerShapeMask(
+                shape: LayerShapeMaskShape.rectangle,
+                center: Offset(0.125, 0.5),
+                size: Size(0.25, 1),
+              ),
+            ),
+          ],
+          transform: const ExportTransform(x: 0, y: 0, width: 320),
+        ),
+      );
+      final colors = await colorsAt(out, ms * 500, [
+        (120, 180),
+        (240, 180),
+      ], size: const Size(320, 360));
+      expect(colors[0], isCyan());
+      expect(colors[1], isRed());
+    });
+  });
+
   testWidgets('a render naming an unregistered effect fails', (tester) async {
     await expectLater(
       render(red, const [CustomVideoEffect(id: 'example.unregistered')]),
