@@ -40,6 +40,7 @@ export 'core/analysis/video_stabilization_analyzer.dart';
 export 'core/models/video/color_filter_model.dart';
 export 'core/models/video/custom_video_effect_model.dart';
 export 'core/models/video/video_effect_model.dart';
+export 'core/models/video/video_effect_strength_curve_model.dart';
 export 'core/models/video/video_effect_frame_model.dart';
 export 'core/models/video/video_loop_point_model.dart';
 export 'core/models/video/progress_model.dart';

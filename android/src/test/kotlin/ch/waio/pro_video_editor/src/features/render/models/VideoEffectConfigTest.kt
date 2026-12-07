@@ -305,4 +305,31 @@ internal class VideoEffectConfigTest {
         assertTrue(VideoEffectConfig(null, null, 24, listOf(frame), fadeInUs = 1).needsVideoEnd)
         assertFalse(VideoEffectConfig(null, null, 24, listOf(frame)).needsVideoEnd)
     }
+
+    @Test
+    fun frameAt_scalesEachFrameByTheStrengthCurveAtItsTimeTimesTheFades() {
+        val frame = VideoEffectFrame(noise = 0.2)
+        val effect = VideoEffectConfig.fromMap(
+            mapOf(
+                "startUs" to 2_000_000L,
+                "endUs" to 6_000_000L,
+                "frameRate" to 24,
+                "stride" to VideoEffectFrame.STRIDE,
+                "frames" to DoubleArray(VideoEffectFrame.STRIDE).also { it[4] = 0.2 },
+                "fadeOutUs" to 2_000_000L,
+                "fadeEndUs" to 6_000_000L,
+                // On the render timeline, as the Dart curve's points are.
+                "strengthCurve" to doubleArrayOf(2_000_000.0, 0.0, 4_000_000.0, 1.0),
+            )
+        )!!
+        assertEquals(VideoEffectFrame.NONE, effect.frameAt(2_000_000))
+        assertEquals(frame.faded(0.5), effect.frameAt(3_000_000))
+        // The curve is at full strength here, halfway through the fade out.
+        assertEquals(frame.faded(0.5), effect.frameAt(5_000_000))
+        // A curve survives the copy that learns where the video ends.
+        assertEquals(frame.faded(0.5), effect.withVideoEnd(9_000_000).frameAt(3_000_000))
+        // An effect without a curve comes out of the table as it is.
+        val plain = VideoEffectConfig(null, null, 24, listOf(frame))
+        assertSame(plain.frames[0], plain.frameAt(3_000_000))
+    }
 }

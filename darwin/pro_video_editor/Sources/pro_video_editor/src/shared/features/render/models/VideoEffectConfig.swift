@@ -216,7 +216,7 @@ public struct VideoEffectFrame: Sendable, Equatable {
 
 /// One video effect: a looping table of `VideoEffectFrame`s, played back at
 /// `frameRate` from `startUs` until `endUs` (exclusive), faded in over
-/// `fadeInUs` and out over `fadeOutUs`.
+/// `fadeInUs` and out over `fadeOutUs`, and scaled by `strengthCurve`.
 ///
 /// Mirrors the Dart `VideoEffect`, whose `frameAt` picks the same frame for the
 /// same time, so a preview and this render agree.
@@ -226,6 +226,11 @@ public struct VideoEffectFrame: Sendable, Equatable {
 /// once `withVideoEnd(_:)` has told it; without it the effect does not fade
 /// out. A triggered effect's `endUs` is where its table ends, which can come
 /// before its window does, so the two ends are kept apart.
+///
+/// The `strengthCurve`, the Dart `VideoEffect.strengthCurve`, gives the share
+/// of the effect's strength at each time on the composition timeline, the
+/// same piecewise straight line as a `VolumeCurve`; nil keeps it at full
+/// strength.
 public struct VideoEffectConfig: Sendable {
   let startUs: Int64?
   let endUs: Int64?
@@ -235,6 +240,7 @@ public struct VideoEffectConfig: Sendable {
   var fadeOutUs: Int64 = 0
   var fadeEndUs: Int64?
   var videoEndUs: Int64?
+  var strengthCurve: VolumeCurve?
 
   /// A copy whose window runs to `videoEndUs` where it has no end of its own.
   func withVideoEnd(_ videoEndUs: Int64) -> VideoEffectConfig {
@@ -251,12 +257,13 @@ public struct VideoEffectConfig: Sendable {
     let localUs = max(0, timeUs - (startUs ?? 0))
     let bucket = localUs * Int64(frameRate) / 1_000_000
     let frame = frames[Int(bucket % Int64(frames.count))]
-    if fadeInUs <= 0 && fadeOutUs <= 0 { return frame }
+    if fadeInUs <= 0 && fadeOutUs <= 0 && strengthCurve == nil { return frame }
     let windowEndUs = fadeEndUs ?? videoEndUs
-    return frame.faded(
-      Self.fade(
-        atLocalUs: localUs, fadeInUs: fadeInUs, fadeOutUs: fadeOutUs,
-        windowUs: windowEndUs.map { $0 - (startUs ?? 0) }))
+    let fade = Self.fade(
+      atLocalUs: localUs, fadeInUs: fadeInUs, fadeOutUs: fadeOutUs,
+      windowUs: windowEndUs.map { $0 - (startUs ?? 0) })
+    // As the Dart `frameAt`: the fades times the curve at this time.
+    return frame.faded(fade * (strengthCurve?.volume(atUs: Double(timeUs)) ?? 1))
   }
 
   /// The combined frame of every effect active at `timeUs`.
@@ -306,7 +313,8 @@ public struct VideoEffectConfig: Sendable {
   /// table does not have the expected layout.
   static func from(
     values: [Double], stride: Int, frameRate: Int, startUs: Int64?, endUs: Int64?,
-    fadeInUs: Int64 = 0, fadeOutUs: Int64 = 0, fadeEndUs: Int64? = nil
+    fadeInUs: Int64 = 0, fadeOutUs: Int64 = 0, fadeEndUs: Int64? = nil,
+    strengthCurve: VolumeCurve? = nil
   ) -> VideoEffectConfig? {
     guard stride == VideoEffectFrame.stride else { return nil }
     let count = values.count / stride
@@ -318,6 +326,7 @@ public struct VideoEffectConfig: Sendable {
       frames: (0..<count).map { VideoEffectFrame.from(values, offset: $0 * stride) },
       fadeInUs: fadeInUs,
       fadeOutUs: fadeOutUs,
-      fadeEndUs: fadeEndUs)
+      fadeEndUs: fadeEndUs,
+      strengthCurve: strengthCurve)
   }
 }

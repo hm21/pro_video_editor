@@ -20,6 +20,7 @@ import 'package:pro_video_editor/core/models/video/editor_video_model.dart';
 import 'package:pro_video_editor/core/models/video/video_composition_model.dart';
 import 'package:pro_video_editor/core/models/video/video_effect_frame_model.dart';
 import 'package:pro_video_editor/core/models/video/video_effect_model.dart';
+import 'package:pro_video_editor/core/models/video/video_effect_strength_curve_model.dart';
 import 'package:pro_video_editor/core/models/video/video_layer_model.dart';
 import 'package:pro_video_editor/core/models/video/video_quality_config.dart';
 import 'package:pro_video_editor/core/models/video/video_quality_preset.dart';
@@ -1008,6 +1009,36 @@ void main() {
         sent[2].keys,
         unorderedEquals(['startUs', 'endUs', 'frameRate', 'stride', 'frames']),
       );
+    });
+
+    test('toAsyncMap sends a strength curve as one list, and nothing for an '
+        'effect without one or with one at full strength', () async {
+      final map = await buildData([
+        VideoEffect.glow(
+          strengthCurve: VideoEffectStrengthCurve(const [
+            VideoEffectStrengthPoint(time: Duration.zero, strength: 0.2),
+            VideoEffectStrengthPoint(time: Duration(seconds: 1), strength: 1),
+          ]),
+        ),
+        VideoEffect.zoomPulse(
+          triggers: const [Duration(seconds: 1)],
+          strengthCurve: VideoEffectStrengthCurve(const [
+            VideoEffectStrengthPoint(time: Duration.zero, strength: 0.5),
+          ]),
+        ),
+        VideoEffect.vhs(
+          strengthCurve: VideoEffectStrengthCurve(const [
+            VideoEffectStrengthPoint(time: Duration.zero, strength: 1),
+          ]),
+        ),
+        const VideoEffect.pixelate(),
+      ]).toAsyncMap();
+      final sent = map['effects'] as List<Map<String, dynamic>>;
+
+      expect(sent[0]['strengthCurve'], [0, 0.2, 1000000, 1]);
+      expect(sent[1]['strengthCurve'], [0, 0.5]);
+      expect(sent[2].containsKey('strengthCurve'), isFalse);
+      expect(sent[3].containsKey('strengthCurve'), isFalse);
     });
 
     test('toAsyncMap leaves out effects at zero intensity', () async {

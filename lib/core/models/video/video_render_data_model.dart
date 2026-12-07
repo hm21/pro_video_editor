@@ -525,7 +525,8 @@ class VideoRenderData {
 
     // The native renderers get each effect as a table of frames to play back,
     // so what an effect looks like is defined here and nowhere else. Only its
-    // fades they work out per frame themselves, as the preview does.
+    // fades and its strength curve they work out per frame themselves, as the
+    // preview does.
     final effectMaps = [
       for (final effect in effects)
         if (effect.intensity > 0)
@@ -543,6 +544,7 @@ class VideoRenderData {
                 ),
               ),
               ..._fadeMap(effect),
+              ..._strengthCurveMap(effect),
             }
           else
             ?_triggeredEffectMap(effect),
@@ -753,6 +755,7 @@ class VideoRenderData {
         params: effect.params,
       ),
       ..._fadeMap(effect),
+      ..._strengthCurveMap(effect),
     };
   }
 
@@ -777,6 +780,22 @@ class VideoRenderData {
       'fadeOutUs': effect.fadeOut.inMicroseconds,
       'fadeEndUs': effect.endTime?.inMicroseconds,
     };
+  }
+
+  /// [effect]'s strength curve for the native renderers, as
+  /// `VideoEffectStrengthCurve.toChannelData` lays it out, or nothing when it
+  /// has none or one that keeps it at full strength, so such an effect is
+  /// sent as it was before curves existed.
+  ///
+  /// The renderers scale every frame by the curve's share at the frame's time,
+  /// on the same timeline as `startUs`, exactly as `VideoEffect.strengthAt`
+  /// works it out, and multiply it with the fades.
+  static Map<String, dynamic> _strengthCurveMap(VideoEffect effect) {
+    final curve = effect.strengthCurve;
+    if (curve == null || curve.points.isEmpty || curve.isFlat) {
+      return const {};
+    }
+    return {'strengthCurve': curve.toChannelData()};
   }
 
   Map<String, dynamic> toMap() {

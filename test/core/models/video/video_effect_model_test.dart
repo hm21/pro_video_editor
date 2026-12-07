@@ -184,6 +184,35 @@ void main() {
         );
         expect(faded.toString(), contains('fadeIn: 0:00:01.000000'));
       });
+
+      test('toMap, fromMap, copyWith and equality carry the strength curve, '
+          'and an effect without one saves as before', () {
+        final curve = VideoEffectStrengthCurve(const [
+          VideoEffectStrengthPoint(time: Duration.zero, strength: 0.3),
+          VideoEffectStrengthPoint(time: Duration(seconds: 1), strength: 1),
+        ]);
+        final following = VideoEffect.glow(strengthCurve: curve);
+        expect(VideoEffect.fromMap(following.toMap()), following);
+        expect(VideoEffect.fromJson(following.toJson()), following);
+        expect(
+          const VideoEffect.glow().copyWith(strengthCurve: curve),
+          following,
+        );
+        expect(following.copyWith(intensity: 0.5).strengthCurve, curve);
+        expect(following, isNot(const VideoEffect.glow()));
+        expect(
+          following.hashCode,
+          VideoEffect.glow(strengthCurve: curve).hashCode,
+        );
+        expect(
+          const VideoEffect.glow().toMap().containsKey('strengthCurve'),
+          isFalse,
+        );
+        expect(
+          VideoEffect.fromMap(const VideoEffect.glow().toMap()).strengthCurve,
+          isNull,
+        );
+      });
     });
 
     group('isActiveAt', () {
@@ -1538,6 +1567,79 @@ void main() {
             fadeOut: Duration(seconds: -1),
           ).fadeAt(Duration.zero),
           throwsA(isA<AssertionError>()),
+        );
+      });
+    });
+
+    group('strengthCurve', () {
+      final curve = VideoEffectStrengthCurve(const [
+        VideoEffectStrengthPoint(time: Duration(seconds: 2), strength: 0),
+        VideoEffectStrengthPoint(time: Duration(seconds: 4), strength: 1),
+      ]);
+      final following = VideoEffect.vhs(
+        intensity: 0.8,
+        startTime: const Duration(seconds: 2),
+        endTime: const Duration(seconds: 6),
+        strengthCurve: curve,
+      );
+      const full = VideoEffect.vhs(
+        intensity: 0.8,
+        startTime: Duration(seconds: 2),
+        endTime: Duration(seconds: 6),
+      );
+
+      test('is read on the timeline of the effect window', () {
+        expect(following.strengthAt(const Duration(seconds: 3)), 0.5);
+        expect(following.strengthAt(const Duration(seconds: 5)), 1);
+        expect(full.strengthAt(const Duration(seconds: 3)), 1);
+      });
+
+      test('scales every frame by its share', () {
+        for (final ms in [2100, 2500, 3000, 3900]) {
+          final position = Duration(milliseconds: ms);
+          expect(
+            following.frameAt(position),
+            full.frameAt(position).faded(following.strengthAt(position)),
+            reason: '$ms ms',
+          );
+        }
+        expect(
+          following.frameAt(const Duration(seconds: 2)),
+          VideoEffectFrame.none,
+        );
+        expect(
+          following.frameAt(const Duration(seconds: 5)),
+          full.frameAt(const Duration(seconds: 5)),
+        );
+      });
+
+      test('multiplies with the fades', () {
+        final fading = following.copyWith(fadeOut: const Duration(seconds: 2));
+        // Halfway through the fade out, where the curve is at full strength.
+        const fadingOut = Duration(seconds: 5);
+        expect(fading.fadeAt(fadingOut), 0.5);
+        expect(fading.frameAt(fadingOut), full.frameAt(fadingOut).faded(0.5));
+        // Before the fade out, where the curve is at half strength.
+        const beforeFade = Duration(seconds: 3);
+        expect(fading.frameAt(beforeFade), following.frameAt(beforeFade));
+      });
+
+      test('scales the hits of triggers too', () {
+        final hit = VideoEffect.zoomPulse(
+          startTime: const Duration(seconds: 1),
+          triggers: const [Duration(seconds: 2)],
+          strengthCurve: VideoEffectStrengthCurve(const [
+            VideoEffectStrengthPoint(time: Duration.zero, strength: 0.25),
+          ]),
+        );
+        const fullHit = VideoEffect.zoomPulse(
+          startTime: Duration(seconds: 1),
+          triggers: [Duration(seconds: 2)],
+        );
+        const position = Duration(seconds: 2);
+        expect(
+          hit.frameAt(position).zoom,
+          closeTo(fullHit.frameAt(position).zoom / 4, 1e-12),
         );
       });
     });
