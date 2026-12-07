@@ -529,7 +529,7 @@ class VideoRenderData {
     // preview does.
     final effectMaps = [
       for (final effect in effects)
-        if (effect.intensity > 0)
+        if (videoEffectIsDrawn(effect))
           if (effect.triggers.isEmpty)
             {
               'startUs': effect.startTime?.inMicroseconds,

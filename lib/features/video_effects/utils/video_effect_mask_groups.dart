@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '/core/models/image/layer_shape_mask_model.dart';
 import '/core/models/video/video_effect_model.dart';
+import '/core/utils/video_effect_frames.dart';
 
 /// Effects drawn as one picture: all without a mask, or all limited to the
 /// same [mask] and timed from the same [origin].
@@ -30,10 +31,14 @@ class VideoEffectMaskGroup {
 /// [VideoEffect.shapeMask]): the effects without a mask first, always, even
 /// when there are none, then one group per mask and start, in the order the
 /// first effect of each appears.
+///
+/// Effects a render leaves out ([videoEffectIsDrawn]) are left out here too,
+/// so one of them cannot put its mask ahead of where the renderers draw it.
 List<VideoEffectMaskGroup> videoEffectMaskGroupsOf(List<VideoEffect> effects) {
   final unmasked = <VideoEffect>[];
   final masked = <(LayerShapeMask, Duration), List<VideoEffect>>{};
   for (final effect in effects) {
+    if (!videoEffectIsDrawn(effect)) continue;
     final mask = effect.shapeMask;
     if (mask == null) {
       unmasked.add(effect);

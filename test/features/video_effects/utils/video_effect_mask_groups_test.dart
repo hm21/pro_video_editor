@@ -54,5 +54,29 @@ void main() {
       expect(groups[2].effects, const [glitchInHeart]);
       expect(groups[3].effects, const [laterHeart]);
     });
+
+    // A render leaves these out, so the natives see the star's effect
+    // first; a heart ahead of it would stack the two masks the other way
+    // round in the preview.
+    test('leaves out effects a render does not draw', () {
+      const silentHeart = VideoEffect.strobe(intensity: 0, shapeMask: heart);
+      const neverHeart = VideoEffect.negativeFlash(
+        triggers: [Duration(seconds: 3)],
+        endTime: Duration(seconds: 2),
+        shapeMask: heart,
+      );
+      const vhsInStar = VideoEffect.vhs(shapeMask: star);
+      const glitchInHeart = VideoEffect.glitch(shapeMask: heart);
+
+      final groups = videoEffectMaskGroupsOf(const [
+        silentHeart,
+        neverHeart,
+        vhsInStar,
+        glitchInHeart,
+      ]);
+
+      expect(groups.map((group) => group.mask), [null, star, heart]);
+      expect(groups[2].effects, const [glitchInHeart]);
+    });
   });
 }
