@@ -25,6 +25,14 @@ internal class CustomVideoEffectConfigTest {
     }
 
     @Test
+    fun fromMap_readsTheShapeMask_orNone() {
+        val mask = mapOf("shape" to "ellipse", "width" to 0.3, "height" to 0.3)
+        val config = CustomVideoEffectConfig.fromMap(mapOf("id" to "a", "shapeMask" to mask))!!
+        assertEquals(ShapeMaskConfig.from(mask), config.shapeMask)
+        assertNull(CustomVideoEffectConfig.fromMap(mapOf("id" to "a"))!!.shapeMask)
+    }
+
+    @Test
     fun fromMap_isNullWithoutAnId() {
         assertNull(CustomVideoEffectConfig.fromMap(mapOf("params" to emptyMap<String, Any>())))
         assertNull(CustomVideoEffectConfig.fromMap(mapOf("id" to "")))

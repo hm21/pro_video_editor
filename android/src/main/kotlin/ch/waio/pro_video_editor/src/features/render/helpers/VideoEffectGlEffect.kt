@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskConfig
 import ch.waio.pro_video_editor.src.features.render.models.VideoEffectConfig
 import ch.waio.pro_video_editor.src.features.render.models.VideoEffectFrame
 
@@ -28,10 +29,15 @@ import ch.waio.pro_video_editor.src.features.render.models.VideoEffectFrame
  * Every speed change runs ahead of it, so it sees each frame on the rendered
  * timeline, as on iOS and in the preview, and a flashing effect keeps its
  * rate on sped-up video.
+ *
+ * With a [mask] the effects only change the picture the mask lets through,
+ * see [ShapeMaskBlend]; its keyframes are timed from [maskOriginUs].
  */
 @UnstableApi
 class VideoEffectGlEffect(
     private val effects: List<VideoEffectConfig>,
+    private val mask: ShapeMaskConfig? = null,
+    private val maskOriginUs: Long = 0L,
 ) : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
@@ -41,7 +47,7 @@ class VideoEffectGlEffect(
             // `RenderVideo.hasGpuEffects` counts effects; this guards that gate.
             throw VideoFrameProcessingException("Video effects do not support HDR input")
         }
-        return VideoEffectShaderProgram(useHdr, effects)
+        return VideoEffectShaderProgram(useHdr, effects, mask, maskOriginUs)
     }
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = effects.isEmpty()
@@ -56,12 +62,14 @@ class VideoEffectGlEffect(
      * the frames arrive on.
      */
     fun withVideoEnd(videoEndUs: Long): VideoEffectGlEffect =
-        VideoEffectGlEffect(effects.map { it.withVideoEnd(videoEndUs) })
+        VideoEffectGlEffect(effects.map { it.withVideoEnd(videoEndUs) }, mask, maskOriginUs)
 
     @UnstableApi
     private class VideoEffectShaderProgram(
         useHdr: Boolean,
         private val effects: List<VideoEffectConfig>,
+        private val mask: ShapeMaskConfig?,
+        private val maskOriginUs: Long,
     ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
         private val glProgram: GlProgram
@@ -70,6 +78,9 @@ class VideoEffectGlEffect(
 
         /** The glow passes, created the first time a frame glows. */
         private var glow: VideoEffectGlow? = null
+
+        /** The mask blend, created the first time a masked frame changes the picture. */
+        private var blend: ShapeMaskBlend? = null
 
         init {
             try {
@@ -90,9 +101,20 @@ class VideoEffectGlEffect(
             try {
                 val frame = VideoEffectConfig.resolve(effects, presentationTimeUs)
                 // A glowing frame is drawn into the glow's intermediate first,
-                // which then screens the halo over it into the output.
+                // which then screens the halo over it into the output. A
+                // masked frame is drawn into the blend's intermediate, laid
+                // over the input through the mask into the output; one that
+                // leaves the picture as it is skips it.
                 val glow = if (frame.glow > 0.0) glow ?: VideoEffectGlow().also { glow = it } else null
-                val outputFbo = if (glow != null) VideoEffectGlow.currentFramebuffer() else 0
+                val blend = if (mask != null && !frame.isIdentity) {
+                    blend ?: ShapeMaskBlend(mask).also { blend = it }
+                } else {
+                    null
+                }
+                val outputFbo =
+                    if (glow != null || blend != null) VideoEffectGlow.currentFramebuffer() else 0
+                blend?.beginPicture(width, height)
+                val pictureFbo = blend?.pictureFbo ?: outputFbo
                 glow?.beginPicture(width, height)
                 glProgram.use()
                 glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
@@ -110,7 +132,8 @@ class VideoEffectGlEffect(
                 // No blending: the draw covers the cleared target entirely.
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
                 GlUtil.checkGlError()
-                glow?.finish(frame, outputFbo)
+                glow?.finish(frame, pictureFbo)
+                blend?.finish(inputTexId, presentationTimeUs - maskOriginUs, outputFbo)
             } catch (e: Exception) {
                 throw VideoFrameProcessingException(e, presentationTimeUs)
             }
@@ -168,7 +191,11 @@ class VideoEffectGlEffect(
             super.release()
             try {
                 try {
-                    glow?.release()
+                    try {
+                        glow?.release()
+                    } finally {
+                        blend?.release()
+                    }
                 } finally {
                     glProgram.delete()
                 }

@@ -107,6 +107,18 @@ const int videoEffectTriggerFrameRate = 120;
 /// Trigger steps in one bucket.
 const int _stepsPerBucket = videoEffectTriggerFrameRate ~/ videoEffectFrameRate;
 
+/// Whether a render draws [effect] at all: it leaves out an effect without
+/// intensity, and one whose [VideoEffect.triggers] all lie outside its time
+/// range.
+bool videoEffectIsDrawn(VideoEffect effect) =>
+    effect.intensity > 0 &&
+    (effect.triggers.isEmpty ||
+        videoEffectTriggerSteps(
+          effect.triggers,
+          start: effect.startTime ?? Duration.zero,
+          end: effect.endTime,
+        ).isNotEmpty);
+
 /// The trigger step [localTime] falls in, counting from the effect's start.
 int videoEffectTriggerStepOf(Duration localTime) =>
     localTime.inMicroseconds *

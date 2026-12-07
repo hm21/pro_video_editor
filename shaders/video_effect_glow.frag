@@ -19,8 +19,9 @@ out vec4 fragColor;
 
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
-// Impeller's OpenGLES backend hands the texture over y-flipped.
-#ifdef IMPELLER_TARGET_OPENGLES
+// Before Flutter 3.47, Impeller's OpenGLES backend stored render targets
+// bottom-up.
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
   uv.y = 1.0 - uv.y;
 #endif
   vec4 c = texture(uTexture, uv);

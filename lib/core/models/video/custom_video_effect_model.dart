@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '/core/models/image/layer_shape_mask_model.dart';
 import '/shared/models/time_range_mixin.dart';
 import '/shared/utils/parser/int_parser.dart';
 
@@ -40,6 +41,7 @@ class CustomVideoEffect with TimeRangeMixin {
     this.params = const {},
     this.startTime,
     this.endTime,
+    this.shapeMask,
   }) : assert(id != '', 'id must not be empty');
 
   /// Reads an effect written by [toMap].
@@ -52,6 +54,11 @@ class CustomVideoEffect with TimeRangeMixin {
           : null,
       endTime: map['endTime'] != null
           ? Duration(microseconds: safeParseInt(map['endTime']))
+          : null,
+      shapeMask: map['shapeMask'] is Map
+          ? LayerShapeMask.fromMap(
+              Map<String, dynamic>.from(map['shapeMask'] as Map),
+            )
           : null,
     );
   }
@@ -74,6 +81,23 @@ class CustomVideoEffect with TimeRangeMixin {
   @override
   final Duration? endTime;
 
+  /// A shape the effect is limited to, or `null` to apply it to the whole
+  /// frame.
+  ///
+  /// The plugin hands the implementation the frame as usual and then blends
+  /// what it drew with that frame through the mask: the effect shows inside
+  /// the shape, the frame as it was outside, softly across a
+  /// [LayerShapeMask.feather]ed edge, and the other way round when the mask
+  /// is [LayerShapeMask.invert]ed. The implementation itself needs to know
+  /// nothing of it, and the earlier frames it is handed are the same as
+  /// without a mask.
+  ///
+  /// The shape is measured in fractions of the video as it is exported,
+  /// turned and flipped by `VideoRenderData.transform`, before its crop and
+  /// scale. Its [LayerShapeMask.keyframes] are timed from [startTime], the
+  /// start of the rendered video when it has none.
+  final LayerShapeMask? shapeMask;
+
   /// The entry the native renderers read, with its time range in
   /// microseconds on the rendered video.
   Map<String, dynamic> toChannelMap() => <String, dynamic>{
@@ -81,6 +105,7 @@ class CustomVideoEffect with TimeRangeMixin {
     'params': params,
     'startUs': startTime?.inMicroseconds,
     'endUs': endTime?.inMicroseconds,
+    if (shapeMask case final mask?) 'shapeMask': mask.toMap(),
   };
 
   /// Converts the effect into a map.
@@ -89,6 +114,7 @@ class CustomVideoEffect with TimeRangeMixin {
     'params': params,
     'startTime': startTime?.inMicroseconds,
     'endTime': endTime?.inMicroseconds,
+    if (shapeMask case final mask?) 'shapeMask': mask.toMap(),
   };
 
   /// Converts the effect into JSON.
@@ -100,15 +126,17 @@ class CustomVideoEffect with TimeRangeMixin {
       other.id == id &&
       _deepEquals(other.params, params) &&
       other.startTime == startTime &&
-      other.endTime == endTime;
+      other.endTime == endTime &&
+      other.shapeMask == shapeMask;
 
   @override
-  int get hashCode => Object.hash(id, _deepHash(params), startTime, endTime);
+  int get hashCode =>
+      Object.hash(id, _deepHash(params), startTime, endTime, shapeMask);
 
   @override
   String toString() =>
       'CustomVideoEffect(id: $id, params: $params, '
-      'startTime: $startTime, endTime: $endTime)';
+      'startTime: $startTime, endTime: $endTime, shapeMask: $shapeMask)';
 }
 
 /// Whether [a] and [b] hold the same values, looking into nested lists and

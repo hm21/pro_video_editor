@@ -170,6 +170,50 @@ void main() {
         expect(faded.copyWith().fadeOut, const Duration(seconds: 2));
       });
 
+      test('toMap and fromMap round-trip the shape mask, and leave out '
+          'none', () {
+        const masked = VideoEffect.pixelate(
+          shapeMask: LayerShapeMask(
+            shape: LayerShapeMaskShape.heart,
+            center: Offset(0.3, 0.6),
+            feather: 0.1,
+            invert: true,
+            keyframes: [LayerShapeMaskKeyframe(time: Duration(seconds: 1))],
+          ),
+        );
+        expect(masked.toMap()['shapeMask'], masked.shapeMask!.toMap());
+        expect(VideoEffect.fromMap(masked.toMap()), masked);
+        expect(VideoEffect.fromJson(masked.toJson()), masked);
+        expect(
+          const VideoEffect.pixelate().toMap().containsKey('shapeMask'),
+          isFalse,
+        );
+      });
+
+      test('copyWith keeps the shape mask, and equality sees it', () {
+        const mask = LayerShapeMask(shape: LayerShapeMaskShape.star);
+        const masked = VideoEffect.glitch(shapeMask: mask);
+        expect(masked.copyWith(intensity: 0.2).shapeMask, mask);
+        expect(const VideoEffect.glitch().copyWith(shapeMask: mask), masked);
+        expect(masked, const VideoEffect.glitch(shapeMask: mask));
+        expect(
+          masked.hashCode,
+          const VideoEffect.glitch(shapeMask: mask).hashCode,
+        );
+        expect(masked, isNot(const VideoEffect.glitch()));
+        expect(
+          masked,
+          isNot(
+            const VideoEffect.glitch(
+              shapeMask: LayerShapeMask(
+                shape: LayerShapeMaskShape.star,
+                invert: true,
+              ),
+            ),
+          ),
+        );
+      });
+
       test('equality and the hash code see the fades', () {
         const faded = VideoEffect.vhs(fadeIn: Duration(seconds: 1));
         expect(faded, const VideoEffect.vhs(fadeIn: Duration(seconds: 1)));

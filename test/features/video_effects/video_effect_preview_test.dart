@@ -37,6 +37,29 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('keeps the player mounted while a masked effect comes and '
+        'goes', (tester) async {
+      const masked = VideoEffect.vhs(
+        shapeMask: LayerShapeMask(shape: LayerShapeMaskShape.heart),
+      );
+      _Player.mounts = 0;
+      // Each layer has one glow, so they count the layers.
+      await tester.pumpWidget(build(const [VideoEffect.glitch()]));
+      expect(find.byType(BackdropFilter), findsOneWidget);
+
+      await tester.pumpWidget(build(const [VideoEffect.glitch(), masked]));
+      position.value = const Duration(milliseconds: 500);
+      await tester.pump();
+      // The masked effect is drawn on a layer of its own.
+      expect(find.byType(BackdropFilter), findsNWidgets(2));
+
+      await tester.pumpWidget(build(const [VideoEffect.glitch()]));
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.byType(_Player), findsOneWidget);
+      expect(_Player.mounts, 1);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('fades an effect without an end out towards the video '
         'duration', (tester) async {
       const effect = VideoEffect.pixelate(fadeOut: Duration(seconds: 2));

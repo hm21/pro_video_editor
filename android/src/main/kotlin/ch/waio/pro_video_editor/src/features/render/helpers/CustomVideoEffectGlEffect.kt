@@ -30,6 +30,10 @@ import kotlin.math.roundToInt
  *
  * Like [VideoEffectGlEffect] it runs after every speed change, so the
  * effect's time range and history offsets follow the rendered video.
+ *
+ * With a shape mask the renderer draws into an intermediate that is laid over
+ * the frame through the mask ([ShapeMaskBlend]), so the renderer needs no
+ * changes. The history keeps the frames as they came in.
  */
 @UnstableApi
 class CustomVideoEffectGlEffect(
@@ -64,6 +68,9 @@ class CustomVideoEffectGlEffect(
         private val historyScale = renderer.historyScale.coerceIn(0.05f, 1f)
         private val copy = CustomVideoEffectShader(COPY_SHADER)
 
+        /** The mask blend, created the first time the masked effect draws. */
+        private var blend: ShapeMaskBlend? = null
+
         private var width = 0
         private var height = 0
         private var historyWidth = 0
@@ -92,6 +99,10 @@ class CustomVideoEffectGlEffect(
                 val outputFbo = VideoEffectGlow.currentFramebuffer()
 
                 if (config.isActiveAt(presentationTimeUs)) {
+                    val blend = config.shapeMask?.let { mask ->
+                        blend ?: ShapeMaskBlend(mask).also { blend = it }
+                    }
+                    blend?.beginPicture(width, height)
                     val frames = history.lookup(presentationTimeUs).map { entry ->
                         entry?.let {
                             CustomVideoEffectHistoryFrame(
@@ -111,6 +122,9 @@ class CustomVideoEffectGlEffect(
                             effectTimeUs = presentationTimeUs - (config.startUs ?: 0L),
                             history = frames,
                         )
+                    )
+                    blend?.finish(
+                        inputTexId, presentationTimeUs - (config.startUs ?: 0L), outputFbo
                     )
                 } else {
                     drawCopy(inputTexId)
@@ -176,8 +190,12 @@ class CustomVideoEffectGlEffect(
                 try {
                     renderer.release()
                 } finally {
-                    deleteSlots()
-                    copy.release()
+                    try {
+                        blend?.release()
+                    } finally {
+                        deleteSlots()
+                        copy.release()
+                    }
                 }
             } catch (e: Exception) {
                 throw VideoFrameProcessingException(e)

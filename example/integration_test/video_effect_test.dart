@@ -661,6 +661,172 @@ void main() {
     });
   });
 
+  group('shape mask', () {
+    late EditorVideo darkGrey;
+
+    setUpAll(() async {
+      darkGrey = await videoFromImage(await solidPng(const Color(0xFF404040)));
+    });
+
+    // The first sixth of a second of a negativeFlash shows the negative of
+    // the 0x40 grey, about 191.
+    bool isNegative(List<int> rgb) => grey(rgb) > 170;
+    bool isUntouched(List<int> rgb) => grey(rgb) < 90;
+
+    /// A rectangle over [rect], in fractions of the frame.
+    LayerShapeMask box(Rect rect, {bool invert = false}) => LayerShapeMask(
+      shape: LayerShapeMaskShape.rectangle,
+      center: rect.center,
+      size: rect.size,
+      invert: invert,
+    );
+
+    testWidgets('limits an effect to the inside of its shape', (tester) async {
+      final out = await frameOf(
+        await render(darkGrey, [
+          VideoEffect.negativeFlash(
+            shapeMask: box(const Rect.fromLTWH(0, 0, 1, 0.5)),
+          ),
+        ]),
+        Duration.zero,
+      );
+      // The top half, counted from the top edge.
+      expect(isNegative(pixel(out, 320, 90)), isTrue, reason: '$out');
+      expect(isUntouched(pixel(out, 320, 270)), isTrue);
+    });
+
+    testWidgets('limits an inverted one to the outside', (tester) async {
+      final out = await frameOf(
+        await render(darkGrey, [
+          VideoEffect.negativeFlash(
+            shapeMask: box(
+              const Rect.fromLTWH(0.25, 0.25, 0.5, 0.5),
+              invert: true,
+            ),
+          ),
+        ]),
+        Duration.zero,
+      );
+      expect(isUntouched(pixel(out, 320, 180)), isTrue);
+      expect(isNegative(pixel(out, 40, 40)), isTrue);
+      expect(isNegative(pixel(out, 600, 320)), isTrue);
+    });
+
+    // The effect starts at 1 s, where its mask stands at its first keyframe,
+    // on the left. Timed by the video instead, it would already have reached
+    // its last one, on the right.
+    testWidgets('times the keyframes from the effect start', (tester) async {
+      final out = await frameOf(
+        await render(darkGrey, const [
+          VideoEffect.negativeFlash(
+            startTime: Duration(seconds: 1),
+            shapeMask: LayerShapeMask(
+              shape: LayerShapeMaskShape.rectangle,
+              keyframes: [
+                LayerShapeMaskKeyframe(
+                  time: Duration.zero,
+                  center: Offset(0.25, 0.5),
+                  size: Size(0.3, 1),
+                ),
+                LayerShapeMaskKeyframe(
+                  time: Duration(seconds: 1),
+                  center: Offset(0.75, 0.5),
+                  size: Size(0.3, 1),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        const Duration(milliseconds: 1050),
+      );
+      expect(isNegative(pixel(out, 160, 180)), isTrue);
+      expect(isUntouched(pixel(out, 480, 180)), isTrue);
+    });
+
+    // A quarter turn, with and without a flip, on both of Apple's paths: the
+    // top-left quarter of the exported frame, whichever source pixels land
+    // there.
+    testWidgets('measures the shape on the turned and flipped frame', (
+      tester,
+    ) async {
+      for (final flipX in [false, true]) {
+        for (final withCropping in [false, true]) {
+          final out = await frameOf(
+            await pve.renderVideo(
+              VideoRenderData(
+                videoSegments: [VideoSegment(video: darkGrey)],
+                effects: [
+                  VideoEffect.negativeFlash(
+                    shapeMask: box(const Rect.fromLTWH(0, 0, 0.5, 0.5)),
+                  ),
+                ],
+                transform: ExportTransform(rotateTurns: 1, flipX: flipX),
+                imageBytesWithCropping: withCropping,
+              ),
+            ),
+            Duration.zero,
+            size: const Size(360, 640),
+          );
+          final reason = 'flipX: $flipX, imageBytesWithCropping: $withCropping';
+          expect(isNegative(pixel(out, 90, 160)), isTrue, reason: reason);
+          expect(isUntouched(pixel(out, 270, 160)), isTrue, reason: reason);
+          expect(isUntouched(pixel(out, 90, 480)), isTrue, reason: reason);
+        }
+      }
+    });
+
+    // Cropped to the left half, the frame keeps the left half of a mask
+    // over the left quarter of the whole frame: the left half of the output.
+    testWidgets('measures the shape on the frame before the crop', (
+      tester,
+    ) async {
+      for (final withCropping in [false, true]) {
+        final out = await frameOf(
+          await pve.renderVideo(
+            VideoRenderData(
+              videoSegments: [VideoSegment(video: darkGrey)],
+              effects: [
+                VideoEffect.negativeFlash(
+                  shapeMask: box(const Rect.fromLTWH(0, 0, 0.25, 1)),
+                ),
+              ],
+              transform: const ExportTransform(x: 0, y: 0, width: 320),
+              imageBytesWithCropping: withCropping,
+            ),
+          ),
+          Duration.zero,
+          size: const Size(320, 360),
+        );
+        final reason = 'imageBytesWithCropping: $withCropping';
+        expect(isNegative(pixel(out, 40, 180)), isTrue, reason: reason);
+        expect(isNegative(pixel(out, 120, 180)), isTrue, reason: reason);
+        expect(isUntouched(pixel(out, 240, 180)), isTrue, reason: reason);
+      }
+    });
+
+    // Two masks over each other: the one whose effect comes first in the
+    // list is laid over the picture first, so the later one shows on top.
+    testWidgets('stacks the masks in the order their effects appear', (
+      tester,
+    ) async {
+      final out = await frameOf(
+        await render(darkGrey, [
+          VideoEffect.negativeFlash(
+            shapeMask: box(const Rect.fromLTWH(0, 0, 0.75, 1)),
+          ),
+          VideoEffect.strobe(
+            shapeMask: box(const Rect.fromLTWH(0.5, 0, 0.5, 1)),
+          ),
+        ]),
+        Duration.zero,
+      );
+      expect(isNegative(pixel(out, 160, 180)), isTrue);
+      // The strobe's flash, white over the negative.
+      expect(grey(pixel(out, 560, 180)), greaterThan(235));
+      expect(grey(pixel(out, 400, 180)), greaterThan(235));
+    });
+  });
+
   group('texture effects', () {
     late EditorVideo stripe;
     late EditorVideo midGrey;

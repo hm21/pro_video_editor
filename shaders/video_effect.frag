@@ -50,6 +50,11 @@ uniform vec3 uWave;
 // Engine-set: the filter input.
 uniform sampler2D uTexture;
 
+// The shape the effect is limited to, stretched over the frame: its alpha is
+// how much of the effect shows at each pixel, the rest being the input as it
+// is. An opaque image for an effect over the whole frame.
+uniform sampler2D uMatte;
+
 out vec4 fragColor;
 
 float toPixels(float fraction, float size) {
@@ -72,16 +77,21 @@ float noiseAt(float u, float v) {
   return a / 251.0;
 }
 
+// `uv`, counted from the top, where a render target holds it: before
+// Flutter 3.47, Impeller's OpenGLES backend stored render targets, the input
+// and the matte alike, bottom-up.
+vec2 stored(vec2 uv) {
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
+  uv.y = 1.0 - uv.y;
+#endif
+  return uv;
+}
+
 // The source texel at whole-pixel coordinates, counted from the top-left
 // corner.
 vec4 source(vec2 texel) {
   texel = clamp(texel, vec2(0.0), uSize - 1.0);
-  vec2 uv = (texel + 0.5) / uSize;
-// Impeller's OpenGLES backend hands the texture over y-flipped.
-#ifdef IMPELLER_TARGET_OPENGLES
-  uv.y = 1.0 - uv.y;
-#endif
-  return texture(uTexture, uv);
+  return texture(uTexture, stored((texel + 0.5) / uSize));
 }
 
 // Bilinear filtering of the source at position `p` in pixels, where pixel i
@@ -259,5 +269,8 @@ void main() {
     rgb *= 1.0 - uVignette * t * t;
   }
 
-  fragColor = vec4(clamp(rgb, 0.0, a), a);
+  // Through the matte, as the export blends a masked effect with the frame it
+  // was drawn on.
+  float matte = texture(uMatte, stored((p + 0.5) / uSize)).a;
+  fragColor = mix(source(p), vec4(clamp(rgb, 0.0, a), a), matte);
 }

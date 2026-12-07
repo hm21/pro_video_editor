@@ -243,6 +243,9 @@ data class VideoEffectFrame(
  * The [strengthCurve], the Dart `VideoEffect.strengthCurve`, gives the share
  * of the effect's strength at each time on the render timeline, the same
  * piecewise straight line as a [VolumeCurve]; null keeps it at full strength.
+ *
+ * With a [shapeMask] the effect only changes the picture inside the shape, or
+ * outside it when inverted; see [maskGroups].
  */
 class VideoEffectConfig(
     val startUs: Long?,
@@ -254,6 +257,7 @@ class VideoEffectConfig(
     val fadeEndUs: Long? = null,
     val videoEndUs: Long? = null,
     val strengthCurve: VolumeCurve? = null,
+    val shapeMask: ShapeMaskConfig? = null,
 ) {
     /**
      * Whether the effect fades and its window runs to the end of the video,
@@ -273,6 +277,7 @@ class VideoEffectConfig(
         fadeEndUs = fadeEndUs,
         videoEndUs = videoEndUs,
         strengthCurve = strengthCurve,
+        shapeMask = shapeMask,
     )
 
     /** The frame at [timeUs] on the render timeline, or null when inactive. */
@@ -305,6 +310,29 @@ class VideoEffectConfig(
                 frame = frame.merge(next)
             }
             return frame
+        }
+
+        /**
+         * [effects] grouped into the pictures they are drawn as, as the Dart
+         * `videoEffectMaskGroupsOf` groups them: the effects without a mask
+         * first, always, even when there are none, then one group per mask
+         * and start, in the order the first effect of each appears. A group's
+         * effects combine as [resolve] combines them, and its mask's
+         * keyframes are timed from its start.
+         */
+        fun maskGroups(effects: List<VideoEffectConfig>): List<VideoEffectMaskGroup> {
+            val unmasked = mutableListOf<VideoEffectConfig>()
+            val masked = LinkedHashMap<Pair<ShapeMaskConfig, Long>, MutableList<VideoEffectConfig>>()
+            for (effect in effects) {
+                val mask = effect.shapeMask
+                if (mask == null) {
+                    unmasked += effect
+                } else {
+                    masked.getOrPut(mask to (effect.startUs ?: 0L)) { mutableListOf() } += effect
+                }
+            }
+            return listOf(VideoEffectMaskGroup(null, 0L, unmasked)) +
+                masked.map { (key, group) -> VideoEffectMaskGroup(key.first, key.second, group) }
         }
 
         /**
@@ -361,7 +389,19 @@ class VideoEffectConfig(
                 fadeOutUs = (map["fadeOutUs"] as? Number)?.toLong() ?: 0L,
                 fadeEndUs = (map["fadeEndUs"] as? Number)?.toLong(),
                 strengthCurve = VolumeCurve.fromChannel(map["strengthCurve"]),
+                shapeMask = ShapeMaskConfig.from(map["shapeMask"]),
             )
         }
     }
 }
+
+/**
+ * Video effects drawn as one picture: all without a mask, or all limited to
+ * [mask], whose keyframes are timed from [originUs]; see
+ * [VideoEffectConfig.maskGroups].
+ */
+class VideoEffectMaskGroup(
+    val mask: ShapeMaskConfig?,
+    val originUs: Long,
+    val effects: List<VideoEffectConfig>,
+)

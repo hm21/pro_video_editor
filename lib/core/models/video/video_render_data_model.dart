@@ -302,7 +302,9 @@ class VideoRenderData {
   ///
   /// With [imageBytesWithCropping] left `false`, iOS and macOS apply them
   /// after [transform]'s crop and Android before it, so an effect's sizes are
-  /// measured against a different frame when both are set.
+  /// measured against a different frame when both are set. A
+  /// [VideoEffect.shapeMask] is measured on the frame before the crop on
+  /// every platform.
   ///
   /// **Note:** Ignored on Web, Windows and Linux.
   final List<VideoEffect> effects;
@@ -529,7 +531,7 @@ class VideoRenderData {
     // preview does.
     final effectMaps = [
       for (final effect in effects)
-        if (effect.intensity > 0)
+        if (videoEffectIsDrawn(effect))
           if (effect.triggers.isEmpty)
             {
               'startUs': effect.startTime?.inMicroseconds,
@@ -545,6 +547,7 @@ class VideoRenderData {
               ),
               ..._fadeMap(effect),
               ..._strengthCurveMap(effect),
+              ..._shapeMaskMap(effect),
             }
           else
             ?_triggeredEffectMap(effect),
@@ -756,8 +759,19 @@ class VideoRenderData {
       ),
       ..._fadeMap(effect),
       ..._strengthCurveMap(effect),
+      ..._shapeMaskMap(effect),
     };
   }
+
+  /// [effect]'s mask for the native renderers, or nothing without one, so an
+  /// effect without a mask is sent as it was before masks existed.
+  ///
+  /// The renderers combine the effects with the same mask and the same start
+  /// into one picture (see [VideoEffect.shapeMask]), which the mask's
+  /// keyframes are timed from.
+  static Map<String, dynamic> _shapeMaskMap(VideoEffect effect) => {
+    if (effect.shapeMask case final mask?) 'shapeMask': mask.toMap(),
+  };
 
   /// [effect]'s fades for the native renderers, or nothing without fades, so
   /// an effect without them is sent as it was before they existed.

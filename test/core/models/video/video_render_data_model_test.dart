@@ -13,6 +13,7 @@ import 'package:pro_video_editor/core/models/image/image_layer_frame_model.dart'
 import 'package:pro_video_editor/core/models/image/image_layer_model.dart';
 import 'package:pro_video_editor/core/models/image/keyframe_clock_point_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_blend_mode_model.dart';
+import 'package:pro_video_editor/core/models/image/layer_shape_mask_model.dart';
 import 'package:pro_video_editor/core/models/image/timeline_keyframe_model.dart';
 import 'package:pro_video_editor/core/models/video/chroma_key_model.dart';
 import 'package:pro_video_editor/core/models/video/custom_video_effect_model.dart';
@@ -56,6 +57,47 @@ void main() {
       );
     },
   );
+
+  group('VideoRenderData effect shape masks', () {
+    const mask = LayerShapeMask(
+      shape: LayerShapeMaskShape.diamond,
+      center: Offset(0.4, 0.5),
+      invert: true,
+    );
+
+    Future<List<Map<String, dynamic>>> sentEffects(
+      List<VideoEffect> effects,
+    ) async {
+      final data = VideoRenderData(
+        videoSegments: [VideoSegment(video: EditorVideo.file('test.mp4'))],
+        effects: effects,
+      );
+      return ((await data.toAsyncMap())['effects'] as List)
+          .cast<Map<String, dynamic>>();
+    }
+
+    test('sends each effect\'s mask, triggered or not', () async {
+      final sent = await sentEffects(const [
+        VideoEffect.vhs(shapeMask: mask),
+        VideoEffect.zoomPulse(
+          triggers: [Duration(milliseconds: 500)],
+          shapeMask: mask,
+        ),
+      ]);
+      expect(sent, hasLength(2));
+      expect(sent[0]['shapeMask'], mask.toMap());
+      expect(sent[1]['shapeMask'], mask.toMap());
+    });
+
+    test('sends an effect without a mask as before masks existed', () async {
+      final sent = await sentEffects(const [
+        VideoEffect.vhs(),
+        VideoEffect.zoomPulse(triggers: [Duration(milliseconds: 500)]),
+      ]);
+      expect(sent, hasLength(2));
+      expect(sent.any((effect) => effect.containsKey('shapeMask')), isFalse);
+    });
+  });
 
   group('VideoRenderData maxFrameRate', () {
     VideoRenderData buildData({int? maxFrameRate}) {
