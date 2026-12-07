@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pro_video_editor/core/models/video/video_effect_strength_curve_model.dart';
 
@@ -62,6 +64,23 @@ void main() {
       ]);
     });
 
+    test('clamps a strength a release build lets through and reads NaN as '
+        'full strength, as the native renderers do', () {
+      final curve = VideoEffectStrengthCurve([
+        _UncheckedPoint(0, -1),
+        _UncheckedPoint(1000, 1),
+        _UncheckedPoint(2000, 3),
+        _UncheckedPoint(3000, double.nan),
+      ]);
+      expect(curve.points.map((point) => point.strength), [0, 1, 1, 1]);
+      // Unclamped, the line from -1 to 1 would be at nothing here, and the
+      // NaN would hide the effect where the export shows it in full.
+      expect(curve.strengthAt(const Duration(milliseconds: 500)), 0.5);
+      expect(curve.strengthAt(const Duration(milliseconds: 2500)), 1);
+      expect(curve.toChannelData(), [0, 0, 1e6, 1, 2e6, 1, 3e6, 1]);
+      expect(() => jsonEncode(curve.toMap()), returnsNormally);
+    });
+
     test('isFlat only at full strength everywhere', () {
       expect(VideoEffectStrengthCurve([point(0, 1), point(9, 1)]).isFlat, true);
       expect(
@@ -106,4 +125,24 @@ void main() {
       );
     });
   });
+}
+
+/// A point with any strength, as a release build, which skips the assert of
+/// [VideoEffectStrengthPoint], can create one.
+// ignore: avoid_implementing_value_types
+class _UncheckedPoint implements VideoEffectStrengthPoint {
+  _UncheckedPoint(int milliseconds, this.strength)
+    : time = Duration(milliseconds: milliseconds);
+
+  @override
+  final Duration time;
+
+  @override
+  final double strength;
+
+  @override
+  Map<String, dynamic> toMap() => {
+    'time': time.inMicroseconds,
+    'strength': strength,
+  };
 }

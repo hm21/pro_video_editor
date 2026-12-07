@@ -20,10 +20,9 @@ class VideoEffectStrengthPoint {
   /// A strength outside 0 to 1 is clamped into it, and one that is not a
   /// number counts as 1.
   factory VideoEffectStrengthPoint.fromMap(Map<String, dynamic> map) {
-    final strength = safeParseDouble(map['strength'], fallback: 1);
     return VideoEffectStrengthPoint(
       time: Duration(microseconds: safeParseInt(map['time'])),
-      strength: strength.isNaN ? 1 : strength.clamp(0.0, 1.0),
+      strength: _validStrength(safeParseDouble(map['strength'], fallback: 1)),
     );
   }
 
@@ -72,8 +71,12 @@ class VideoEffectStrengthCurve {
   ///
   /// Two points may share a time; the strength then jumps there from the one
   /// given first to the one given second.
+  ///
+  /// A strength outside 0 to 1, which only a release build lets through, is
+  /// clamped into it, and NaN counts as 1, as the native renderers read them,
+  /// so the preview and the export still agree.
   VideoEffectStrengthCurve(List<VideoEffectStrengthPoint> points)
-    : points = List.unmodifiable(_sorted(points));
+    : points = List.unmodifiable(_sorted(_valid(points)));
 
   /// Creates a curve from a map written by [toMap].
   factory VideoEffectStrengthCurve.fromMap(Map<String, dynamic> map) {
@@ -148,6 +151,24 @@ class VideoEffectStrengthCurve {
   @override
   String toString() => 'VideoEffectStrengthCurve(points: $points)';
 
+  /// [points] with every strength from 0 to 1; see [_validStrength].
+  static List<VideoEffectStrengthPoint> _valid(
+    List<VideoEffectStrengthPoint> points,
+  ) {
+    bool isValid(VideoEffectStrengthPoint point) =>
+        point.strength >= 0 && point.strength <= 1;
+    if (points.every(isValid)) return points;
+    return [
+      for (final point in points)
+        isValid(point)
+            ? point
+            : VideoEffectStrengthPoint(
+                time: point.time,
+                strength: _validStrength(point.strength),
+              ),
+    ];
+  }
+
   /// [points] by time; points that share a time keep their order.
   static List<VideoEffectStrengthPoint> _sorted(
     List<VideoEffectStrengthPoint> points,
@@ -166,3 +187,8 @@ class VideoEffectStrengthCurve {
     return [for (final (_, point) in indexed) point];
   }
 }
+
+/// [strength] clamped into 0 to 1, with NaN as 1: the native renderers read a
+/// curve's strengths the same way.
+double _validStrength(double strength) =>
+    strength.isNaN ? 1 : strength.clamp(0.0, 1.0);
