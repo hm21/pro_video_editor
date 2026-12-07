@@ -78,5 +78,31 @@ void main() {
       expect(groups.map((group) => group.mask), [null, star, heart]);
       expect(groups[2].effects, const [glitchInHeart]);
     });
+
+    test('groups a mask whose keyframes come in another order with it', () {
+      const early = LayerShapeMaskKeyframe(time: Duration.zero);
+      const late = LayerShapeMaskKeyframe(
+        time: Duration(seconds: 1),
+        center: Offset(0.25, 0.75),
+      );
+      const forward = LayerShapeMask(
+        shape: LayerShapeMaskShape.heart,
+        keyframes: [early, late],
+      );
+      const backward = LayerShapeMask(
+        shape: LayerShapeMaskShape.heart,
+        keyframes: [late, early],
+      );
+      const vhs = VideoEffect.vhs(shapeMask: backward);
+      const glitch = VideoEffect.glitch(shapeMask: star);
+      const crt = VideoEffect.crt(shapeMask: forward);
+
+      final groups = videoEffectMaskGroupsOf(const [vhs, glitch, crt]);
+
+      // As on Android and Darwin, which sort the keyframes they read: the
+      // heart's group draws before the star's.
+      expect(groups.map((group) => group.mask), [null, forward, star]);
+      expect(groups[1].effects, const [vhs, crt]);
+    });
   });
 }

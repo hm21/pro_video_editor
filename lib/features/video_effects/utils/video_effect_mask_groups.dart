@@ -34,15 +34,20 @@ class VideoEffectMaskGroup {
 ///
 /// Effects a render leaves out ([videoEffectIsDrawn]) are left out here too,
 /// so one of them cannot put its mask ahead of where the renderers draw it.
+/// Masks are compared with their keyframes in time order, as the renderers
+/// read them, so the same keyframes in another order make one group.
 List<VideoEffectMaskGroup> videoEffectMaskGroupsOf(List<VideoEffect> effects) {
   final unmasked = <VideoEffect>[];
   final masked = <(LayerShapeMask, Duration), List<VideoEffect>>{};
   for (final effect in effects) {
     if (!videoEffectIsDrawn(effect)) continue;
-    final mask = effect.shapeMask;
+    var mask = effect.shapeMask;
     if (mask == null) {
       unmasked.add(effect);
     } else {
+      mask = mask.copyWith(
+        keyframes: sortLayerShapeMaskKeyframes(mask.keyframes),
+      );
       final origin = effect.startTime ?? Duration.zero;
       masked.putIfAbsent((mask, origin), () => []).add(effect);
     }
