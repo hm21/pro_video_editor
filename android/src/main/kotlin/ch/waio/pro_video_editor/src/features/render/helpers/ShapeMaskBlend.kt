@@ -17,11 +17,14 @@ import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskConfig
  * again only when its keyframes change it. Only the stage's output is
  * blended, so an effect that keeps earlier frames still keeps them as they
  * came in.
+ *
+ * Creates its GL objects on first use, so it can be made without a GL
+ * context; every method runs with one current.
  */
 @UnstableApi
 internal class ShapeMaskBlend(private val mask: ShapeMaskConfig) {
 
-    private val program = GlProgram(VideoEffectGlow.VERTEX_SHADER, BLEND_SHADER)
+    private var program: GlProgram? = null
 
     private var painter: ShapeMaskPainter? = null
     private var matteTexture = NONE
@@ -56,6 +59,8 @@ internal class ShapeMaskBlend(private val mask: ShapeMaskConfig) {
         updateMatte(keyframeTimeUs)
         GlUtil.focusFramebufferUsingCurrentContext(outputFbo, width, height)
         GLES20.glDisable(GLES20.GL_BLEND)
+        val program = program
+            ?: GlProgram(VideoEffectGlow.VERTEX_SHADER, BLEND_SHADER).also { program = it }
         program.use()
         program.setSamplerTexIdUniform("uSource", inputTexId, 0)
         program.setSamplerTexIdUniform("uPicture", pictureTexture, 1)
@@ -75,7 +80,8 @@ internal class ShapeMaskBlend(private val mask: ShapeMaskConfig) {
         } finally {
             painter?.recycle()
             painter = null
-            program.delete()
+            program?.delete()
+            program = null
         }
     }
 

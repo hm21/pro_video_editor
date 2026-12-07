@@ -15,7 +15,8 @@ import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskConfig
  * the mask, `mix(input, picture, matte)`, into the output. The mask covers the
  * whole frame, drawn as the export draws it.
  *
- * Every method runs on a GL thread with a context current.
+ * [fromMap] can run on any thread; every other method runs on a GL thread
+ * with a context current.
  */
 @OptIn(UnstableApi::class)
 class ShapeMaskEffectBlend private constructor(private val blend: ShapeMaskBlend) {
