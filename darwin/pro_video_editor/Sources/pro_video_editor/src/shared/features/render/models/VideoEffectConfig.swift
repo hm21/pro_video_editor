@@ -231,6 +231,9 @@ public struct VideoEffectFrame: Sendable, Equatable {
 /// of the effect's strength at each time on the composition timeline, the
 /// same piecewise straight line as a `VolumeCurve`; nil keeps it at full
 /// strength.
+///
+/// With a `shapeMask` the effect only changes the picture inside the shape,
+/// or outside it when inverted; see `maskGroups(_:)`.
 public struct VideoEffectConfig: Sendable {
   let startUs: Int64?
   let endUs: Int64?
@@ -241,6 +244,7 @@ public struct VideoEffectConfig: Sendable {
   var fadeEndUs: Int64?
   var videoEndUs: Int64?
   var strengthCurve: VolumeCurve?
+  var shapeMask: ShapeMaskConfig?
 
   /// A copy whose window runs to `videoEndUs` where it has no end of its own.
   func withVideoEnd(_ videoEndUs: Int64) -> VideoEffectConfig {
@@ -274,6 +278,29 @@ public struct VideoEffectConfig: Sendable {
       frame = frame.merged(with: next)
     }
     return frame
+  }
+
+  /// `effects` grouped into the pictures they are drawn as, as the Dart
+  /// `videoEffectMaskGroupsOf` groups them: the effects without a mask first,
+  /// always, even when there are none, then one group per mask and start, in
+  /// the order the first effect of each appears. A group's effects combine as
+  /// `resolve(_:atUs:)` combines them, and its mask's keyframes are timed from
+  /// its start.
+  static func maskGroups(_ effects: [VideoEffectConfig]) -> [VideoEffectMaskGroup] {
+    var groups = [VideoEffectMaskGroup(mask: nil, originUs: 0, effects: [])]
+    for effect in effects {
+      guard let mask = effect.shapeMask else {
+        groups[0].effects.append(effect)
+        continue
+      }
+      let originUs = effect.startUs ?? 0
+      if let index = groups.firstIndex(where: { $0.mask == mask && $0.originUs == originUs }) {
+        groups[index].effects.append(effect)
+      } else {
+        groups.append(VideoEffectMaskGroup(mask: mask, originUs: originUs, effects: [effect]))
+      }
+    }
+    return groups
   }
 
   /// How far an effect's fades let it through `localUs` into its window, from
@@ -314,7 +341,8 @@ public struct VideoEffectConfig: Sendable {
   static func from(
     values: [Double], stride: Int, frameRate: Int, startUs: Int64?, endUs: Int64?,
     fadeInUs: Int64 = 0, fadeOutUs: Int64 = 0, fadeEndUs: Int64? = nil,
-    strengthCurve: VolumeCurve? = nil
+    strengthCurve: VolumeCurve? = nil,
+    shapeMask: ShapeMaskConfig? = nil
   ) -> VideoEffectConfig? {
     guard stride == VideoEffectFrame.stride else { return nil }
     let count = values.count / stride
@@ -327,6 +355,16 @@ public struct VideoEffectConfig: Sendable {
       fadeInUs: fadeInUs,
       fadeOutUs: fadeOutUs,
       fadeEndUs: fadeEndUs,
-      strengthCurve: strengthCurve)
+      strengthCurve: strengthCurve,
+      shapeMask: shapeMask)
   }
+}
+
+/// Video effects drawn as one picture: all without a mask, or all limited to
+/// `mask`, whose keyframes are timed from `originUs`; see
+/// `VideoEffectConfig.maskGroups(_:)`.
+struct VideoEffectMaskGroup: Sendable {
+  let mask: ShapeMaskConfig?
+  let originUs: Int64
+  var effects: [VideoEffectConfig]
 }

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
 
@@ -25,6 +27,31 @@ void main() {
         expect(map['startUs'], isNull);
         expect(map['endUs'], isNull);
         expect(map['params'], isEmpty);
+      });
+    });
+
+    group('shapeMask', () {
+      const mask = LayerShapeMask(
+        shape: LayerShapeMaskShape.ellipse,
+        size: Size(0.3, 0.3),
+        keyframes: [LayerShapeMaskKeyframe(time: Duration(seconds: 2))],
+      );
+      const masked = CustomVideoEffect(id: 'divine.echo', shapeMask: mask);
+
+      test('is sent to the renderers and saved, or left out without one', () {
+        expect(masked.toChannelMap()['shapeMask'], mask.toMap());
+        expect(masked.toMap()['shapeMask'], mask.toMap());
+        expect(effect.toChannelMap().containsKey('shapeMask'), isFalse);
+        expect(effect.toMap().containsKey('shapeMask'), isFalse);
+      });
+
+      test('is read back and compared', () {
+        expect(CustomVideoEffect.fromMap(masked.toMap()), masked);
+        expect(
+          masked.hashCode,
+          const CustomVideoEffect(id: 'divine.echo', shapeMask: mask).hashCode,
+        );
+        expect(masked, isNot(const CustomVideoEffect(id: 'divine.echo')));
       });
     });
 

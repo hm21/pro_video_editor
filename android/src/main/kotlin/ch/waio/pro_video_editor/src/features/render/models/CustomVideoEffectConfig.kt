@@ -2,15 +2,18 @@ package ch.waio.pro_video_editor.src.features.render.models
 
 /**
  * One custom video effect of a render: the id its implementation is registered
- * under, its settings, and its time range on the rendered video.
+ * under, its settings, its time range on the rendered video, and the shape it
+ * is limited to.
  *
- * Mirrors the Dart `CustomVideoEffect`.
+ * Mirrors the Dart `CustomVideoEffect`. [shapeMask]'s keyframes are timed
+ * from [startUs].
  */
 class CustomVideoEffectConfig(
     val id: String,
     val params: Map<String, Any?>,
     val startUs: Long?,
     val endUs: Long?,
+    val shapeMask: ShapeMaskConfig? = null,
 ) {
     /** Whether the effect draws the frame at [timeUs]. */
     fun isActiveAt(timeUs: Long): Boolean =
@@ -38,6 +41,7 @@ class CustomVideoEffectConfig(
                 params = params,
                 startUs = (map["startUs"] as? Number)?.toLong(),
                 endUs = (map["endUs"] as? Number)?.toLong(),
+                shapeMask = ShapeMaskConfig.from(map["shapeMask"]),
             )
         }
     }

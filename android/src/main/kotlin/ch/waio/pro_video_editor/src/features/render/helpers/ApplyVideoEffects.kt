@@ -5,7 +5,10 @@ import ch.waio.pro_video_editor.src.features.render.models.VideoEffectConfig
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 
 /**
- * Adds the video effects (glitch, VHS, pixelate, …) to an effect chain.
+ * Adds the video effects (glitch, VHS, pixelate, …) to an effect chain: one
+ * stage for the effects without a mask, then one per mask
+ * ([VideoEffectConfig.maskGroups]), each laid over the picture before it
+ * through its mask.
  *
  * Must be added right **before** the color LUT, so a color filter colors the
  * distorted picture — the order the Flutter preview and Apple's compositor use.
@@ -19,8 +22,11 @@ fun applyVideoEffects(
     effects: List<VideoEffectConfig>,
 ) {
     if (effects.isEmpty()) return
-    Log.d(RENDER_TAG, "Applying ${effects.size} video effect(s)")
-    videoEffects += VideoEffectGlEffect(effects)
+    val groups = VideoEffectConfig.maskGroups(effects).filter { it.effects.isNotEmpty() }
+    Log.d(RENDER_TAG, "Applying ${effects.size} video effect(s) in ${groups.size} stage(s)")
+    for (group in groups) {
+        videoEffects += VideoEffectGlEffect(group.effects, group.mask, group.originUs)
+    }
 }
 
 /**

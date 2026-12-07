@@ -276,8 +276,10 @@ class VideoCompositor: NSObject, AVVideoCompositing {
   /// Color filter configs for per-frame LUT computation
   private var colorFilterConfigs: [ColorFilterConfig] = []
 
-  /// Video effects (glitch, VHS, pixelate, …) with their time ranges.
-  private var videoEffects: [VideoEffectConfig] = []
+  /// Video effects (glitch, VHS, pixelate, …) with their time ranges, one
+  /// pass per picture they are drawn as, the effects without a mask first;
+  /// see `VideoEffectConfig.maskGroups(_:)`.
+  private var videoEffectPasses: [VideoEffectPass] = []
 
   /// Effects the app registered itself, with the tracks of their earlier frames.
   private var customEffects: [CustomVideoEffectStage] = []
@@ -371,7 +373,9 @@ class VideoCompositor: NSObject, AVVideoCompositing {
 
     self.setOverlayImageLayers(from: config.imageLayerConfigs)
     self.colorFilterConfigs = config.colorFilterConfigs
-    self.videoEffects = config.videoEffects
+    self.videoEffectPasses = VideoEffectConfig.maskGroups(config.videoEffects)
+      .filter { !$0.effects.isEmpty }
+      .map(VideoEffectPass.init)
     self.customEffects = config.customEffects
     self.fadeWindows = config.fadeWindows
     self.chromaKeyWindows = config.chromaKeyWindows
@@ -863,9 +867,42 @@ class VideoCompositor: NSObject, AVVideoCompositing {
         timeUs: tUs,
         effectTimeUs: tUs - (stage.config.startUs ?? 0),
         history: history)
-      output = stage.renderer.render(frame).cropped(to: extent)
+      let rendered = stage.renderer.render(frame).cropped(to: extent)
+      if let shapeMask = stage.shapeMask {
+        // The mask belongs to the exported frame, which this upright frame
+        // only becomes once it is turned, so the matte is drawn turned and
+        // turned back onto it.
+        let matte = turnedBackMatte(
+          shapeMask, atKeyframeUs: tUs - (stage.config.startUs ?? 0), over: extent,
+          turn: turnAfterCustomEffects)
+        output = ShapeMaskMatte.blend(rendered, over: output, matte: matte)
+      } else {
+        output = rendered
+      }
     }
     return output
+  }
+
+  /// The flip and rotation the frame still takes after the custom effects:
+  /// on the `imageBytesWithCropping` path the flip and then the rotation, on
+  /// the other the rotation and then the flip.
+  private var turnAfterCustomEffects: CGAffineTransform {
+    let flip = CGAffineTransform(scaleX: flipX ? -1 : 1, y: flipY ? -1 : 1)
+    return imageBytesWithCropping
+      ? flip.concatenating(quarterTurns) : quarterTurns.concatenating(flip)
+  }
+
+  /// `renderer`'s mask, drawn over `extent` as it shows once turned by
+  /// `turn`, and turned back onto `extent`.
+  private func turnedBackMatte(
+    _ renderer: ShapeMaskRenderer, atKeyframeUs keyframeTimeUs: Int64, over extent: CGRect,
+    turn: CGAffineTransform
+  ) -> CIImage {
+    let turned = extent.applying(turn)
+    return renderer.matte(atKeyframeUs: keyframeTimeUs, size: turned.size)
+      .transformed(
+        by: CGAffineTransform(translationX: turned.minX, y: turned.minY)
+          .concatenating(turn.inverted()))
   }
 
   /// `image` brought down to `scale` of its size and back up, the detail an
@@ -888,25 +925,44 @@ class VideoCompositor: NSObject, AVVideoCompositing {
   /// effect's slices, scanlines and sizes belong to the exported frame, as on
   /// Android and in the preview, so the stage runs on the frame turned that
   /// way, and the frame is turned back afterwards.
+  ///
+  /// Each pass draws one picture of effects; a masked one is laid over the
+  /// picture before it through its mask, drawn over the turned frame. On the
+  /// path without `imageBytesWithCropping` this stage follows the crop, so a
+  /// mask there covers the cropped frame, as the effects' own sizes do.
   private func applyVideoEffectStage(
     to image: CIImage, at compositionTime: CMTime, orientation: CGAffineTransform = .identity
   ) -> CIImage {
-    guard !videoEffects.isEmpty else { return image }
+    guard !videoEffectPasses.isEmpty else { return image }
     let tUs = compositionTimeUs(compositionTime)
-    let frame = VideoEffectConfig.resolve(videoEffects, atUs: tUs)
-    guard !orientation.isIdentity else { return applyVideoEffect(to: image, frame) }
-    return applyVideoEffect(to: image.transformed(by: orientation), frame)
-      .transformed(by: orientation.inverted())
+    var output = orientation.isIdentity ? image : image.transformed(by: orientation)
+    for pass in videoEffectPasses {
+      let frame = VideoEffectConfig.resolve(pass.effects, atUs: tUs)
+      guard let shapeMask = pass.shapeMask else {
+        output = applyVideoEffect(to: output, frame)
+        continue
+      }
+      guard !frame.isIdentity else { continue }
+      let extent = output.extent
+      let matte = shapeMask.matte(atKeyframeUs: tUs - pass.originUs, size: extent.size)
+        .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+      output = ShapeMaskMatte.blend(applyVideoEffect(to: output, frame), over: output, matte: matte)
+    }
+    return orientation.isIdentity ? output : output.transformed(by: orientation.inverted())
   }
 
   /// The flip and then the rotation the `imageBytesWithCropping` path applies
   /// after the video effects, as an exact matrix: quarter turns built from
   /// `rotationAngle` carry rounding errors that would resample the frame.
   private var flipThenRotation: CGAffineTransform {
+    CGAffineTransform(scaleX: flipX ? -1 : 1, y: flipY ? -1 : 1).concatenating(quarterTurns)
+  }
+
+  /// The render's rotation, as an exact matrix.
+  private var quarterTurns: CGAffineTransform {
     let (cos, sin): (CGFloat, CGFloat) = [(1, 0), (0, 1), (-1, 0), (0, -1)][
       (rotateTurns % 4 + 4) % 4]
-    return CGAffineTransform(scaleX: flipX ? -1 : 1, y: flipY ? -1 : 1)
-      .concatenating(CGAffineTransform(a: cos, b: sin, c: -sin, d: cos, tx: 0, ty: 0))
+    return CGAffineTransform(a: cos, b: sin, c: -sin, d: cos, tx: 0, ty: 0)
   }
 
   /// Removes the chroma key from a source frame and fills the keyed area.
@@ -1494,5 +1550,19 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1))
       .cropped(to: CGRect(origin: .zero, size: target))
     return scaled.composited(over: black)
+  }
+}
+
+/// One picture of the video effects as the compositor draws it: a group of
+/// `VideoEffectConfig.maskGroups(_:)`, with the renderer of its mask.
+private struct VideoEffectPass: Sendable {
+  let effects: [VideoEffectConfig]
+  let originUs: Int64
+  let shapeMask: ShapeMaskRenderer?
+
+  init(_ group: VideoEffectMaskGroup) {
+    effects = group.effects
+    originUs = group.originUs
+    shapeMask = group.mask.map(ShapeMaskRenderer.init)
   }
 }

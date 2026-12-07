@@ -50,6 +50,11 @@ uniform vec3 uWave;
 // Engine-set: the filter input.
 uniform sampler2D uTexture;
 
+// The shape the effect is limited to, stretched over the frame: its alpha is
+// how much of the effect shows at each pixel, the rest being the input as it
+// is. An opaque image for an effect over the whole frame.
+uniform sampler2D uMatte;
+
 out vec4 fragColor;
 
 float toPixels(float fraction, float size) {
@@ -259,5 +264,8 @@ void main() {
     rgb *= 1.0 - uVignette * t * t;
   }
 
-  fragColor = vec4(clamp(rgb, 0.0, a), a);
+  // Through the matte, as the export blends a masked effect with the frame it
+  // was drawn on.
+  float matte = texture(uMatte, (p + 0.5) / uSize).a;
+  fragColor = mix(source(p), vec4(clamp(rgb, 0.0, a), a), matte);
 }

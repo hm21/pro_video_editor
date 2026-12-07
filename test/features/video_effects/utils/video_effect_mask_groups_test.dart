@@ -1,0 +1,58 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pro_video_editor/features/video_effects/utils/video_effect_mask_groups.dart';
+import 'package:pro_video_editor/pro_video_editor.dart';
+
+void main() {
+  group('videoEffectMaskGroupsOf', () {
+    const heart = LayerShapeMask(shape: LayerShapeMaskShape.heart);
+    const star = LayerShapeMask(shape: LayerShapeMaskShape.star);
+
+    test(
+      'keeps an empty unmasked group first when every effect has a mask',
+      () {
+        final groups = videoEffectMaskGroupsOf(const [
+          VideoEffect.vhs(shapeMask: heart),
+        ]);
+        expect(groups, hasLength(2));
+        expect(groups[0].mask, isNull);
+        expect(groups[0].effects, isEmpty);
+        expect(groups[1].mask, heart);
+      },
+    );
+
+    test('groups by mask and start, in the order each first appears', () {
+      const pixelate = VideoEffect.pixelate();
+      const vhsInStar = VideoEffect.vhs(shapeMask: star);
+      const glitchInHeart = VideoEffect.glitch(shapeMask: heart);
+      const laterHeart = VideoEffect.crt(
+        shapeMask: heart,
+        startTime: Duration(seconds: 2),
+      );
+      const grainInStar = VideoEffect.filmGrain(
+        shapeMask: star,
+        startTime: Duration.zero,
+      );
+
+      final groups = videoEffectMaskGroupsOf(const [
+        vhsInStar,
+        pixelate,
+        glitchInHeart,
+        laterHeart,
+        grainInStar,
+      ]);
+
+      expect(groups.map((group) => group.mask), [null, star, heart, heart]);
+      expect(groups.map((group) => group.origin), const [
+        Duration.zero,
+        Duration.zero,
+        Duration.zero,
+        Duration(seconds: 2),
+      ]);
+      expect(groups[0].effects, const [pixelate]);
+      // No start counts as the start of the video.
+      expect(groups[1].effects, const [vhsInStar, grainInStar]);
+      expect(groups[2].effects, const [glitchInHeart]);
+      expect(groups[3].effects, const [laterHeart]);
+    });
+  });
+}

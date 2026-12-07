@@ -465,7 +465,8 @@ extension VideoEffectConfig {
       fadeInUs: (args["fadeInUs"] as? NSNumber)?.int64Value ?? 0,
       fadeOutUs: (args["fadeOutUs"] as? NSNumber)?.int64Value ?? 0,
       fadeEndUs: (args["fadeEndUs"] as? NSNumber)?.int64Value,
-      strengthCurve: VolumeCurve.from(args["strengthCurve"]))
+      strengthCurve: VolumeCurve.from(args["strengthCurve"]),
+      shapeMask: ShapeMaskConfig.from(args["shapeMask"]))
   }
 }
 

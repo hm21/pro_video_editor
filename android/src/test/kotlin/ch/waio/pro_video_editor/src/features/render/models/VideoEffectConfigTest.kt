@@ -16,16 +16,65 @@ internal class VideoEffectConfigTest {
         return values
     }
 
-    private fun effect(count: Int, startUs: Long? = null, endUs: Long? = null) =
-        VideoEffectConfig.fromMap(
-            mapOf(
-                "startUs" to startUs,
-                "endUs" to endUs,
-                "frameRate" to 24,
-                "stride" to VideoEffectFrame.STRIDE,
-                "frames" to table(count),
-            )
-        )!!
+    private fun effect(
+        count: Int,
+        startUs: Long? = null,
+        endUs: Long? = null,
+        shapeMask: Map<String, Any?>? = null,
+    ) = VideoEffectConfig.fromMap(
+        mapOf(
+            "startUs" to startUs,
+            "endUs" to endUs,
+            "frameRate" to 24,
+            "stride" to VideoEffectFrame.STRIDE,
+            "frames" to table(count),
+            "shapeMask" to shapeMask,
+        )
+    )!!
+
+    private val heart = mapOf("shape" to "heart", "x" to 0.3, "y" to 0.6, "invert" to true)
+    private val star = mapOf("shape" to "star")
+
+    @Test
+    fun fromMap_readsTheShapeMask_andKeepsItAtTheVideosEnd() {
+        val masked = effect(count = 1, shapeMask = heart)
+        assertEquals(ShapeMaskConfig.from(heart), masked.shapeMask)
+        assertTrue(masked.shapeMask!!.invert)
+        assertEquals(masked.shapeMask, masked.withVideoEnd(5_000_000).shapeMask)
+        assertNull(effect(count = 1).shapeMask)
+    }
+
+    @Test
+    fun maskGroups_putsTheUnmaskedFirstThenEachMaskAndStartInOrder() {
+        val starAt0 = effect(count = 1, shapeMask = star)
+        val plain = effect(count = 1)
+        val heartAt0 = effect(count = 1, shapeMask = heart)
+        val heartAt2 = effect(count = 1, startUs = 2_000_000, shapeMask = heart)
+        val starAlsoAt0 = effect(count = 1, startUs = 0, shapeMask = star)
+
+        val groups = VideoEffectConfig.maskGroups(
+            listOf(starAt0, plain, heartAt0, heartAt2, starAlsoAt0)
+        )
+
+        assertEquals(
+            listOf(null, ShapeMaskConfig.from(star), ShapeMaskConfig.from(heart), ShapeMaskConfig.from(heart)),
+            groups.map { it.mask },
+        )
+        assertEquals(listOf(0L, 0L, 0L, 2_000_000L), groups.map { it.originUs })
+        assertEquals(listOf(plain), groups[0].effects)
+        // No start counts as the start of the video.
+        assertEquals(listOf(starAt0, starAlsoAt0), groups[1].effects)
+        assertEquals(listOf(heartAt0), groups[2].effects)
+        assertEquals(listOf(heartAt2), groups[3].effects)
+    }
+
+    @Test
+    fun maskGroups_keepsAnEmptyUnmaskedGroupFirst() {
+        val groups = VideoEffectConfig.maskGroups(listOf(effect(count = 1, shapeMask = star)))
+        assertEquals(2, groups.size)
+        assertNull(groups[0].mask)
+        assertTrue(groups[0].effects.isEmpty())
+    }
 
     @Test
     fun frameAt_countsBucketsFromTheEffectsStartAndLoops() {

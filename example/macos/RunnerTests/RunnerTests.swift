@@ -3095,6 +3095,51 @@ class VideoEffectTests: XCTestCase {
     XCTAssertNil(VideoEffectConfig.fromArguments(["stride": 3, "frames": [1.0, 2.0, 3.0]]))
   }
 
+  func testFromArgumentsReadsTheShapeMask() {
+    let heart: [String: Any] = ["shape": "heart", "x": 0.3, "invert": true]
+    let effect = VideoEffectConfig.fromArguments([
+      "stride": VideoEffectFrame.stride,
+      "frames": [Double](repeating: 0, count: VideoEffectFrame.stride),
+      "shapeMask": heart,
+    ])!
+    XCTAssertEqual(effect.shapeMask, ShapeMaskConfig.from(heart))
+    XCTAssertEqual(effect.withVideoEnd(5_000_000).shapeMask, effect.shapeMask)
+    XCTAssertNil(
+      VideoEffectConfig.fromArguments([
+        "stride": VideoEffectFrame.stride,
+        "frames": [Double](repeating: 0, count: VideoEffectFrame.stride),
+      ])!.shapeMask)
+  }
+
+  func testMaskGroupsPutTheUnmaskedFirstThenEachMaskAndStartInOrder() {
+    let heart = ShapeMaskConfig.from(["shape": "heart"])
+    let star = ShapeMaskConfig.from(["shape": "star"])
+    func effect(_ pixelSize: Double, startUs: Int64? = nil, mask: ShapeMaskConfig?)
+      -> VideoEffectConfig
+    {
+      VideoEffectConfig(
+        startUs: startUs, endUs: nil, frameRate: 24,
+        frames: [VideoEffectFrame(pixelSize: pixelSize)], shapeMask: mask)
+    }
+    let groups = VideoEffectConfig.maskGroups([
+      effect(0.1, mask: star),
+      effect(0.2, mask: nil),
+      effect(0.3, mask: heart),
+      effect(0.4, startUs: 2_000_000, mask: heart),
+      effect(0.5, startUs: 0, mask: star),
+    ])
+
+    XCTAssertEqual(groups.map(\.mask), [nil, star, heart, heart])
+    XCTAssertEqual(groups.map(\.originUs), [0, 0, 0, 2_000_000])
+    XCTAssertEqual(groups.map { $0.effects.map { $0.frames[0].pixelSize } }, [
+      [0.2], [0.1, 0.5], [0.3], [0.4],
+    ])
+    // Without masks every effect is one picture, and an empty unmasked group
+    // still comes first.
+    XCTAssertEqual(VideoEffectConfig.maskGroups([effect(0.1, mask: nil)]).count, 1)
+    XCTAssertTrue(VideoEffectConfig.maskGroups([effect(0.1, mask: star)])[0].effects.isEmpty)
+  }
+
   func testResolveMergesOverlappingEffectsLikeDart() {
     let pixelate = VideoEffectFrame(pixelSize: 0.05, rgbShift: 0.01)
     let vhs = VideoEffectFrame(
@@ -4017,6 +4062,14 @@ class CustomVideoEffectTests: XCTestCase {
   func testAnEntryWithoutAnIdIsSkipped() {
     XCTAssertNil(CustomVideoEffectConfig.fromArguments(["params": [:]]))
     XCTAssertNil(CustomVideoEffectConfig.fromArguments(["id": ""]))
+  }
+
+  func testAnEntryReadsItsShapeMask() {
+    let mask: [String: Any] = ["shape": "ellipse", "width": 0.3]
+    XCTAssertEqual(
+      CustomVideoEffectConfig.fromArguments(["id": "a", "shapeMask": mask])?.shapeMask,
+      ShapeMaskConfig.from(mask))
+    XCTAssertNil(CustomVideoEffectConfig.fromArguments(["id": "a"])?.shapeMask)
   }
 }
 

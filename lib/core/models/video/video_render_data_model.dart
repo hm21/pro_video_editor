@@ -545,6 +545,7 @@ class VideoRenderData {
               ),
               ..._fadeMap(effect),
               ..._strengthCurveMap(effect),
+              ..._shapeMaskMap(effect),
             }
           else
             ?_triggeredEffectMap(effect),
@@ -756,8 +757,19 @@ class VideoRenderData {
       ),
       ..._fadeMap(effect),
       ..._strengthCurveMap(effect),
+      ..._shapeMaskMap(effect),
     };
   }
+
+  /// [effect]'s mask for the native renderers, or nothing without one, so an
+  /// effect without a mask is sent as it was before masks existed.
+  ///
+  /// The renderers combine the effects with the same mask and the same start
+  /// into one picture (see [VideoEffect.shapeMask]), which the mask's
+  /// keyframes are timed from.
+  static Map<String, dynamic> _shapeMaskMap(VideoEffect effect) => {
+    if (effect.shapeMask case final mask?) 'shapeMask': mask.toMap(),
+  };
 
   /// [effect]'s fades for the native renderers, or nothing without fades, so
   /// an effect without them is sent as it was before they existed.
