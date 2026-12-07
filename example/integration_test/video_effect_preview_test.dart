@@ -193,6 +193,32 @@ void main() {
       expect(pixel(out, 32, 18), everyElement(greaterThanOrEqualTo(250)));
     });
 
+    // A white square, x = 40..47, y = 4..11, on black: unlike the column, it
+    // shows whether the picture comes out upside down.
+    const square = Stack(
+      textDirection: TextDirection.ltr,
+      children: [
+        ColoredBox(color: Color(0xFF000000), child: SizedBox.expand()),
+        Positioned(
+          left: 40,
+          top: 4,
+          width: 8,
+          height: 8,
+          child: ColoredBox(color: Color(0xFFFFFFFF)),
+        ),
+      ],
+    );
+
+    testWidgets('glow surrounds the square where it is', (tester) async {
+      final out = await preview(tester, const [
+        VideoEffect.glow(),
+      ], child: square);
+      expect(pixel(out, 44, 8), everyElement(greaterThanOrEqualTo(250)));
+      expect(pixel(out, 44, 12), everyElement(greaterThan(20)));
+      // Where the square would lie upside down.
+      expect(pixel(out, 44, 28), everyElement(lessThanOrEqualTo(8)));
+    });
+
     /// A rectangle over [rect], in fractions of the preview.
     LayerShapeMask box(Rect rect, {bool invert = false}) => LayerShapeMask(
       shape: LayerShapeMaskShape.rectangle,
@@ -257,6 +283,43 @@ void main() {
       expect(pixelAt(40, 27), everyElement(lessThanOrEqualTo(8)));
       expect(pixelAt(23, 9), everyElement(lessThanOrEqualTo(8)));
       expect(pixelAt(32, 27), everyElement(greaterThanOrEqualTo(250)));
+    });
+
+    testWidgets('a masked effect keeps the picture and its mask upright', (
+      tester,
+    ) async {
+      final pixelAt = await maskedPreview(tester, [
+        VideoEffect.strobe(
+          shapeMask: box(const Rect.fromLTWH(0, 0.5, 0.5, 0.5)),
+        ),
+      ], child: square);
+      // The square, outside the mask, where it is and not upside down.
+      expect(pixelAt(44, 8), everyElement(greaterThanOrEqualTo(250)));
+      expect(pixelAt(44, 28), everyElement(lessThanOrEqualTo(5)));
+      // The strobe in the lower left quarter, not the upper.
+      expect(pixelAt(16, 28), everyElement(greaterThanOrEqualTo(250)));
+      expect(pixelAt(16, 8), everyElement(lessThanOrEqualTo(5)));
+    });
+
+    testWidgets('a masked glow glows around the square where it is', (
+      tester,
+    ) async {
+      final inside = await maskedPreview(tester, [
+        VideoEffect.glow(shapeMask: box(const Rect.fromLTWH(0.5, 0, 0.5, 0.5))),
+      ], child: square);
+      expect(inside(44, 8), everyElement(greaterThanOrEqualTo(250)));
+      expect(inside(44, 12), everyElement(greaterThan(20)));
+      expect(inside(44, 28), everyElement(lessThanOrEqualTo(8)));
+
+      // Masked to the lower right quarter, the square keeps no glow.
+      final outside = await maskedPreview(tester, [
+        VideoEffect.glow(
+          shapeMask: box(const Rect.fromLTWH(0.5, 0.5, 0.5, 0.5)),
+        ),
+      ], child: square);
+      expect(outside(44, 8), everyElement(greaterThanOrEqualTo(250)));
+      expect(outside(44, 12), everyElement(lessThanOrEqualTo(8)));
+      expect(outside(44, 28), everyElement(lessThanOrEqualTo(8)));
     });
   });
 }

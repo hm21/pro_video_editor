@@ -18,10 +18,10 @@ out vec4 fragColor;
 
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
-  vec2 texUv = uv;
-// Impeller's OpenGLES backend hands the texture over y-flipped.
-#ifdef IMPELLER_TARGET_OPENGLES
-  texUv.y = 1.0 - texUv.y;
+// Before Flutter 3.47, Impeller's OpenGLES backend stored render targets, the
+// halo and the matte alike, bottom-up.
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
+  uv.y = 1.0 - uv.y;
 #endif
-  fragColor = texture(uTexture, texUv) * texture(uMatte, uv).a;
+  fragColor = texture(uTexture, uv) * texture(uMatte, uv).a;
 }
