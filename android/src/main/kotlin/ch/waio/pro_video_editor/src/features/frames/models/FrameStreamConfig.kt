@@ -1,10 +1,21 @@
 package ch.waio.pro_video_editor.src.features.frames.models
 
+import ch.waio.pro_video_editor.src.features.frames.RGB_CHANNELS
 import io.flutter.plugin.common.MethodCall
 
+/** The pixels a frame stream delivers: [channels] bytes for each. */
+enum class FrameStreamFormat(val channels: Int) {
+    /** 8-bit luma, one byte a pixel. */
+    LUMA(1),
+
+    /** 8-bit red, green and blue, three bytes a pixel. */
+    RGB(RGB_CHANNELS),
+}
+
 /**
- * Configuration for streaming every frame of a range as raw luma.
+ * Configuration for streaming every frame of a range as raw luma or RGB.
  *
+ * @property format the pixels each frame carries
  * @property startUs first source timestamp to deliver, or null for the start
  * @property endUs source timestamp to stop before, or null for the end
  * @property outputWidth bounding box the upright frames are scaled into
@@ -22,6 +33,7 @@ data class FrameStreamConfig(
     val outputHeight: Int,
     val maxFrameRate: Double?,
     val maxParallelDecoders: Int?,
+    val format: FrameStreamFormat = FrameStreamFormat.LUMA,
 ) {
     companion object {
         /**
@@ -42,6 +54,11 @@ data class FrameStreamConfig(
             require(maxParallelDecoders == null || maxParallelDecoders >= 1) {
                 "maxParallelDecoders must be at least 1"
             }
+            val format = when (val name = call.argument<String>("format")) {
+                null, "luma" -> FrameStreamFormat.LUMA
+                "rgb" -> FrameStreamFormat.RGB
+                else -> throw IllegalArgumentException("Unknown frame format '$name'")
+            }
             return FrameStreamConfig(
                 id = call.argument<String>("id") ?: "",
                 inputPath = call.argument<String>("inputPath")
@@ -53,6 +70,7 @@ data class FrameStreamConfig(
                 outputHeight = outputHeight,
                 maxFrameRate = maxFrameRate,
                 maxParallelDecoders = maxParallelDecoders,
+                format = format,
             )
         }
     }

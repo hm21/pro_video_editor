@@ -137,7 +137,7 @@ public class ProVideoEditorPlugin: NSObject, FlutterPlugin {
   /// - getMetadata: Extracts video metadata
   /// - getThumbnails: Generates thumbnails
   /// - startThumbnailStream: Streams thumbnails frame by frame
-  /// - startFrameStream: Streams every frame of a range as raw luma
+  /// - startFrameStream: Streams every frame of a range as raw luma or RGB
   /// - renderVideo: Renders video with effects
   /// - extractAudio: Extracts audio from video
   /// - cancelTask: Cancels an active render, audio, waveform or thumbnail stream task
@@ -390,7 +390,7 @@ public class ProVideoEditorPlugin: NSObject, FlutterPlugin {
     result(nil)
   }
 
-  /// Starts streaming every frame of a range as raw 8-bit luma.
+  /// Starts streaming every frame of a range as raw 8-bit luma or RGB.
   ///
   /// Shares the thumbnail stream's event channel and task table, so
   /// `cancelTask` stops it the same way. Emits one event per frame with its
@@ -419,7 +419,7 @@ public class ProVideoEditorPlugin: NSObject, FlutterPlugin {
     let task = ThumbnailTask()
     activeThumbnailTasks[id] = task
 
-    let handle = LumaFrameExtractor.streamFrames(
+    let handle = FrameStreamExtractor.streamFrames(
       config: config,
       onFrame: { ptsUs, width, height, data, progress in
         DispatchQueue.main.async {

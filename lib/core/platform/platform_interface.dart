@@ -9,6 +9,8 @@ import '/core/models/audio/audio_merge_result_model.dart';
 import '/core/models/audio/waveform_chunk_model.dart';
 import '/core/models/audio/waveform_configs_model.dart';
 import '/core/models/audio/waveform_data_model.dart';
+import '/core/models/frame/color_frame_configs_model.dart';
+import '/core/models/frame/color_frame_model.dart';
 import '/core/models/frame/luma_frame_configs_model.dart';
 import '/core/models/frame/luma_frame_model.dart';
 import '/core/models/platform/native_log_entry.dart';
@@ -283,6 +285,40 @@ abstract class ProVideoEditor extends PlatformInterface {
     NativeLogLevel? nativeLogLevel,
   }) {
     throw UnimplementedError('getLumaFrameStream() has not been implemented.');
+  }
+
+  /// Streams every frame of a video range as raw 8-bit RGB.
+  ///
+  /// Works like [getLumaFrameStream], with three bytes a pixel instead of
+  /// one: frames are decoded in one forward pass, turned upright, scaled into
+  /// [ColorFrameConfigs.outputSize] and emitted in presentation order with
+  /// their source timestamp. Meant for analysis that needs color, such as
+  /// checking a video for flashing lights or saturated red.
+  ///
+  /// Cancelling the subscription cancels the native task. [cancel] with
+  /// [ColorFrameConfigs.id] does the same and surfaces a
+  /// [RenderCanceledException] on the stream.
+  ///
+  /// Throws:
+  /// - [RenderCanceledException] if cancelled via [cancel]
+  /// - [PlatformException] if the video cannot be decoded
+  ///
+  /// Example:
+  /// ```dart
+  /// await for (final frame in ProVideoEditor.instance.getColorFrameStream(
+  ///   ColorFrameConfigs(
+  ///     video: EditorVideo.file('/path/to/video.mp4'),
+  ///     outputSize: const Size(128, 256),
+  ///   ),
+  /// )) {
+  ///   final red = frame.bytes[0]; // Red of the top left pixel.
+  /// }
+  /// ```
+  Stream<ColorFrame> getColorFrameStream(
+    ColorFrameConfigs value, {
+    NativeLogLevel? nativeLogLevel,
+  }) {
+    throw UnimplementedError('getColorFrameStream() has not been implemented.');
   }
 
   /// Extracts key frames from a video at scene changes.

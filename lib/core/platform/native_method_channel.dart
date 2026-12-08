@@ -15,6 +15,8 @@ import '/core/models/audio/waveform_configs_model.dart';
 import '/core/models/audio/waveform_data_model.dart';
 import '/core/models/exceptions/native_failure_details.dart';
 import '/core/models/exceptions/render_exceptions.dart';
+import '/core/models/frame/color_frame_configs_model.dart';
+import '/core/models/frame/color_frame_model.dart';
 import '/core/models/frame/luma_frame_configs_model.dart';
 import '/core/models/frame/luma_frame_model.dart';
 import '/core/models/thumbnail/key_frames_configs_model.dart';
@@ -299,6 +301,20 @@ class MethodChannelProVideoEditor extends ProVideoEditor {
     arguments: value.toMap(),
     errorCode: 'FRAME_STREAM_ERROR',
     parse: LumaFrame.fromMap,
+    nativeLogLevel: nativeLogLevel,
+  );
+
+  @override
+  Stream<ColorFrame> getColorFrameStream(
+    ColorFrameConfigs value, {
+    NativeLogLevel? nativeLogLevel,
+  }) => _nativeFrameStream(
+    id: value.id,
+    video: value.video,
+    method: 'startFrameStream',
+    arguments: value.toMap(),
+    errorCode: 'FRAME_STREAM_ERROR',
+    parse: ColorFrame.fromMap,
     nativeLogLevel: nativeLogLevel,
   );
 

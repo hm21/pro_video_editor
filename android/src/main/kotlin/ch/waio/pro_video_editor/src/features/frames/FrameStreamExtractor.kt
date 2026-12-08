@@ -2,6 +2,7 @@ package ch.waio.pro_video_editor.src.features.frames
 
 import android.content.Context
 import ch.waio.pro_video_editor.src.features.frames.models.FrameStreamConfig
+import ch.waio.pro_video_editor.src.features.frames.models.FrameStreamFormat
 import ch.waio.pro_video_editor.src.features.thumbnail.SequentialFrameDecoder
 import ch.waio.pro_video_editor.src.features.thumbnail.ThumbnailGenerator
 import ch.waio.pro_video_editor.src.features.thumbnail.models.ThumbnailConfig
@@ -16,18 +17,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Streams every frame of a video range as small upright 8-bit luma images
- * with their source timestamps, in presentation order.
+ * Streams every frame of a video range as small upright 8-bit luma or RGB
+ * images with their source timestamps, in presentation order.
  *
  * The sample timestamps of the range are read up front without decoding,
  * thinned to [FrameStreamConfig.maxFrameRate], and decoded through
  * [ThumbnailGenerator]'s extraction chain (parallel forward passes, then the
- * slower fallbacks) with raw luma output instead of an encoded image. The
- * parallel passes finish out of order, so frames are held back until every
- * earlier one has been delivered, and all of them come in the first one's
- * size.
+ * slower fallbacks) with raw pixels in [FrameStreamConfig.format] instead of
+ * an encoded image. The parallel passes finish out of order, so frames are
+ * held back until every earlier one has been delivered, and all of them come
+ * in the first one's size.
  */
-class LumaFrameExtractor(
+class FrameStreamExtractor(
     context: Context,
     private val thumbnailGenerator: ThumbnailGenerator,
 ) {
@@ -38,14 +39,14 @@ class LumaFrameExtractor(
      * Starts streaming the frames of [config]'s range.
      *
      * [onFrame] receives each frame's presentation time in microseconds, its
-     * size, its luma bytes and the overall progress (0.0 to 1.0), in
-     * presentation order. [onComplete] fires after the last frame; [onError]
+     * size, its pixel bytes (one a pixel for luma, three for RGB) and the
+     * overall progress (0.0 to 1.0), in presentation order. [onComplete] fires after the last frame; [onError]
      * fires instead on failure or after a cancel through the returned handle
      * (with a [CancellationException]).
      */
     fun streamFrames(
         config: FrameStreamConfig,
-        onFrame: (ptsUs: Long, width: Int, height: Int, luma: ByteArray, progress: Double) -> Unit,
+        onFrame: (ptsUs: Long, width: Int, height: Int, pixels: ByteArray, progress: Double) -> Unit,
         onComplete: () -> Unit,
         onError: (Exception) -> Unit,
     ): ThumbnailJobHandle {
@@ -70,7 +71,7 @@ class LumaFrameExtractor(
                         ?: (payload.width to payload.height).also { size = it }
                     val frame = payload.resized(width, height)
                     val progress = (index + 1).toDouble() / timestamps.size
-                    onFrame(timestamps[index], width, height, frame.luma, progress)
+                    onFrame(timestamps[index], width, height, frame.bytes, progress)
                 }
                 val handle = thumbnailGenerator.streamThumbnails(
                     config = ThumbnailConfig(
@@ -78,7 +79,10 @@ class LumaFrameExtractor(
                         inputPath = config.inputPath,
                         extension = config.extension,
                         boxFit = "contain",
-                        outputFormat = LUMA_FORMAT,
+                        outputFormat = when (config.format) {
+                            FrameStreamFormat.LUMA -> LUMA_FORMAT
+                            FrameStreamFormat.RGB -> RGB_FORMAT
+                        },
                         jpegQuality = 0,
                         outputWidth = config.outputWidth,
                         outputHeight = config.outputHeight,
@@ -87,7 +91,7 @@ class LumaFrameExtractor(
                         maxParallelDecoders = config.maxParallelDecoders,
                     ),
                     onFrame = { indices, bytes, _ ->
-                        ordered.add(indices, parseLumaPayload(bytes))
+                        ordered.add(indices, parseFramePayload(bytes, config.format.channels))
                     },
                     onComplete = {
                         ordered.flush()
@@ -141,14 +145,14 @@ class LumaFrameExtractor(
      */
     private class Reorderer(
         private val count: Int,
-        private val deliver: (index: Int, payload: LumaPayload) -> Unit,
+        private val deliver: (index: Int, payload: FramePayload) -> Unit,
     ) {
         /** Index -> its frame, or null for an index resolved by another one. */
-        private val pending = TreeMap<Int, LumaPayload?>()
+        private val pending = TreeMap<Int, FramePayload?>()
         private var next = 0
 
         @Synchronized
-        fun add(indices: List<Int>, payload: LumaPayload) {
+        fun add(indices: List<Int>, payload: FramePayload) {
             val sorted = indices.sorted()
             pending[sorted.first()] = payload
             for (index in sorted.drop(1)) pending[index] = null

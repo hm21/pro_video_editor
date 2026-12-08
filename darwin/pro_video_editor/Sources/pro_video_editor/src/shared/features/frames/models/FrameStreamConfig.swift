@@ -1,6 +1,15 @@
 import Foundation
 
-/// Configuration for streaming decoded frames as raw luma.
+/// The pixels a frame stream delivers.
+enum FrameStreamFormat {
+  /// 8-bit luma, one byte a pixel.
+  case luma
+
+  /// 8-bit red, green and blue, three bytes a pixel.
+  case rgb
+}
+
+/// Configuration for streaming decoded frames as raw luma or RGB.
 struct FrameStreamConfig {
   /// Unique identifier of the task.
   let id: String
@@ -26,6 +35,9 @@ struct FrameStreamConfig {
   /// every frame.
   let maxFrameRate: Double?
 
+  /// The pixels each frame carries.
+  let format: FrameStreamFormat
+
   /// Creates a config from Flutter method call arguments, or nil when a
   /// required value is missing.
   static func fromArguments(_ arguments: [String: Any]?) -> FrameStreamConfig? {
@@ -39,6 +51,12 @@ struct FrameStreamConfig {
       return nil
     }
     let maxFrameRate = (args["maxFrameRate"] as? NSNumber)?.doubleValue
+    let format: FrameStreamFormat
+    switch args["format"] as? String {
+    case nil, "luma": format = .luma
+    case "rgb": format = .rgb
+    default: return nil
+    }
     return FrameStreamConfig(
       id: id,
       inputPath: inputPath,
@@ -46,7 +64,8 @@ struct FrameStreamConfig {
       endUs: (args["endUs"] as? NSNumber)?.int64Value,
       outputWidth: outputWidth,
       outputHeight: outputHeight,
-      maxFrameRate: (maxFrameRate ?? 0) > 0 ? maxFrameRate : nil
+      maxFrameRate: (maxFrameRate ?? 0) > 0 ? maxFrameRate : nil,
+      format: format
     )
   }
 }

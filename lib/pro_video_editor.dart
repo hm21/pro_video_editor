@@ -76,5 +76,8 @@ export 'core/models/thumbnail/thumbnail_box_fit_model.dart';
 export 'core/models/thumbnail/thumbnail_configs_model.dart';
 export 'core/models/thumbnail/thumbnail_format_model.dart';
 export 'core/models/thumbnail/thumbnail_frame_model.dart';
+export 'core/models/frame/color_frame_configs_model.dart';
+export 'core/models/frame/color_frame_model.dart';
+export 'core/models/frame/frame_stream_configs_model.dart';
 export 'core/models/frame/luma_frame_configs_model.dart';
 export 'core/models/frame/luma_frame_model.dart';
