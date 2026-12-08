@@ -396,7 +396,14 @@ public class ProVideoEditorPlugin: NSObject, FlutterPlugin {
   /// `cancelTask` stops it the same way. Emits one event per frame with its
   /// source timestamp and size, then a `done` event.
   private func handleStartFrameStream(call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard let config = FrameStreamConfig.fromArguments(call.arguments as? [String: Any]),
+    let arguments = call.arguments as? [String: Any]
+    if let format = arguments?["format"], FrameStreamFormat(argument: format) == nil {
+      result(
+        FlutterError(
+          code: "INVALID_ARGUMENTS", message: "Unknown frame format '\(format)'", details: nil))
+      return
+    }
+    guard let config = FrameStreamConfig.fromArguments(arguments),
       !config.id.isEmpty
     else {
       result(

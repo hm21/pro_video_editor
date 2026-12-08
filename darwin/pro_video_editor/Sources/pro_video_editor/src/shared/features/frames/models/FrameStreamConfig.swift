@@ -7,6 +7,20 @@ enum FrameStreamFormat {
 
   /// 8-bit red, green and blue, three bytes a pixel.
   case rgb
+
+  /// The format a method call's `format` argument names: luma when it names
+  /// none, nil for a name this plugin does not know.
+  init?(argument: Any?) {
+    guard let argument, !(argument is NSNull) else {
+      self = .luma
+      return
+    }
+    switch argument as? String {
+    case "luma": self = .luma
+    case "rgb": self = .rgb
+    default: return nil
+    }
+  }
 }
 
 /// Configuration for streaming decoded frames as raw luma or RGB.
@@ -39,7 +53,7 @@ struct FrameStreamConfig {
   let format: FrameStreamFormat
 
   /// Creates a config from Flutter method call arguments, or nil when a
-  /// required value is missing.
+  /// required value is missing or the format is unknown.
   static func fromArguments(_ arguments: [String: Any]?) -> FrameStreamConfig? {
     guard let args = arguments,
       let id = args["id"] as? String,
@@ -50,13 +64,8 @@ struct FrameStreamConfig {
     else {
       return nil
     }
+    guard let format = FrameStreamFormat(argument: args["format"]) else { return nil }
     let maxFrameRate = (args["maxFrameRate"] as? NSNumber)?.doubleValue
-    let format: FrameStreamFormat
-    switch args["format"] as? String {
-    case nil, "luma": format = .luma
-    case "rgb": format = .rgb
-    default: return nil
-    }
     return FrameStreamConfig(
       id: id,
       inputPath: inputPath,
