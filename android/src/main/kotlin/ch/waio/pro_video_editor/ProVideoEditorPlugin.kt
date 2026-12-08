@@ -9,7 +9,7 @@ import ch.waio.pro_video_editor.src.features.audio.NoAudioTrackException
 import ch.waio.pro_video_editor.src.features.audio.models.AudioExtractConfig
 import ch.waio.pro_video_editor.src.features.audio.models.AudioExtractTask
 import ch.waio.pro_video_editor.src.features.audio.models.AudioMergeConfig
-import ch.waio.pro_video_editor.src.features.frames.LumaFrameExtractor
+import ch.waio.pro_video_editor.src.features.frames.FrameStreamExtractor
 import ch.waio.pro_video_editor.src.features.frames.models.FrameStreamConfig
 import ch.waio.pro_video_editor.src.features.metadata.Metadata
 import ch.waio.pro_video_editor.src.features.metadata.models.MetadataConfig
@@ -80,7 +80,7 @@ class ProVideoEditorPlugin : FlutterPlugin, MethodCallHandler {
     private lateinit var stopMotionGenerator: StopMotionGenerator
     private lateinit var metadata: Metadata
     private lateinit var thumbnailGenerator: ThumbnailGenerator
-    private lateinit var lumaFrameExtractor: LumaFrameExtractor
+    private lateinit var frameStreamExtractor: FrameStreamExtractor
     private lateinit var extractAudio: ExtractAudio
     private lateinit var mergeAudio: MergeAudio
     private lateinit var waveformGenerator: WaveformGenerator
@@ -195,7 +195,7 @@ class ProVideoEditorPlugin : FlutterPlugin, MethodCallHandler {
         stopMotionGenerator = StopMotionGenerator(flutterPluginBinding.applicationContext)
         metadata = Metadata(flutterPluginBinding.applicationContext)
         thumbnailGenerator = ThumbnailGenerator(flutterPluginBinding.applicationContext)
-        lumaFrameExtractor = LumaFrameExtractor(
+        frameStreamExtractor = FrameStreamExtractor(
             flutterPluginBinding.applicationContext,
             thumbnailGenerator,
         )
@@ -581,7 +581,7 @@ class ProVideoEditorPlugin : FlutterPlugin, MethodCallHandler {
     }
 
     /**
-     * Starts streaming every frame of a range as raw 8-bit luma.
+     * Starts streaming every frame of a range as raw 8-bit luma or RGB.
      *
      * Shares the thumbnail stream's event channel and task table, so
      * [handleCancelTask] stops it the same way. Emits one event per frame
@@ -607,9 +607,9 @@ class ProVideoEditorPlugin : FlutterPlugin, MethodCallHandler {
 
         val task = ThumbnailTask()
         activeThumbnailTasks[id] = task
-        val handle = lumaFrameExtractor.streamFrames(
+        val handle = frameStreamExtractor.streamFrames(
             config = config,
-            onFrame = { ptsUs, width, height, luma, progress ->
+            onFrame = { ptsUs, width, height, pixels, progress ->
                 mainHandler.post {
                     thumbnailStreamSink?.success(
                         mapOf(
@@ -617,7 +617,7 @@ class ProVideoEditorPlugin : FlutterPlugin, MethodCallHandler {
                             "ptsUs" to ptsUs,
                             "width" to width,
                             "height" to height,
-                            "bytes" to luma,
+                            "bytes" to pixels,
                             "progress" to progress,
                         )
                     )

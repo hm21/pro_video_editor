@@ -10,7 +10,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.inspector.frame.FrameExtractor
 import ch.waio.pro_video_editor.src.features.frames.LUMA_FORMAT
+import ch.waio.pro_video_editor.src.features.frames.RGB_FORMAT
 import ch.waio.pro_video_editor.src.features.frames.lumaWithHeader
+import ch.waio.pro_video_editor.src.features.frames.rgbWithHeader
 import ch.waio.pro_video_editor.src.features.thumbnail.models.ThumbnailConfig
 import ch.waio.pro_video_editor.src.features.thumbnail.models.ThumbnailJobHandle
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
@@ -742,6 +744,7 @@ class ThumbnailGenerator(private val context: Context) {
      */
     private fun compressBitmap(bitmap: Bitmap, format: String, jpegQuality: Int): ByteArray {
         if (format == LUMA_FORMAT) return lumaWithHeader(bitmap)
+        if (format == RGB_FORMAT) return rgbWithHeader(bitmap)
         val stream = ByteArrayOutputStream()
         val compressFormat = when (format.lowercase()) {
             "png" -> Bitmap.CompressFormat.PNG
