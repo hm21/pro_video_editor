@@ -10,6 +10,10 @@ import 'package:pro_video_editor_example/core/constants/example_constants.dart';
 /// 640x360 stored, displayed turned to portrait.
 const _rotated = 'assets/tests/test_g.mp4';
 
+/// 1 s at 30 fps, 320x180 H.264 tagged HLG and BT.2020: four flat quadrants
+/// of muted red, gray, dark gray and orange.
+const _hlg = 'assets/tests/hlg_30fps.mp4';
+
 /// On-device behaviour of `getColorFrameStream`: every frame of the range
 /// arrives once, upright, in presentation order and in the colors the
 /// thumbnails show.
@@ -165,6 +169,28 @@ void main() {
           reason: '$path is mirrored',
         );
       }
+    });
+
+    test('shows HDR video in the SDR colors its thumbnail shows', () async {
+      final video = EditorVideo.asset(_hlg);
+      final frames = await collect(
+        ColorFrameConfigs(
+          video: video,
+          outputSize: box,
+          startTime: const Duration(milliseconds: 500),
+          endTime: const Duration(milliseconds: 600),
+        ),
+      );
+      final frame = frames.first;
+      final reference = await thumbnailRgb(
+        video,
+        frame.time,
+        frame.width,
+        frame.height,
+      );
+      // Read as raw HLG code values the frame is off by about 22 levels a
+      // byte; tone-mapped it is within one.
+      expect(meanDifference(frame.bytes, reference), lessThan(6));
     });
 
     test('shows the picture the luma stream shows', () async {

@@ -83,13 +83,18 @@ enum FrameStreamExtractor {
     reader.timeRange = CMTimeRange(
       start: CMTime(value: startUs, timescale: 1_000_000),
       end: CMTime(value: endUs, timescale: 1_000_000))
-    let output = AVAssetReaderTrackOutput(
-      track: track,
-      outputSettings: [
-        kCVPixelBufferPixelFormatTypeKey as String:
-          config.format == .rgb
-          ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-      ])
+    var outputSettings: [String: Any] = [
+      kCVPixelBufferPixelFormatTypeKey as String:
+        config.format == .rgb
+        ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+    ]
+    if config.format == .rgb {
+      // Without it an HDR track (HLG, PQ) arrives as its raw code values; with
+      // it the reader tone-maps HDR to the SDR colors the thumbnails show and
+      // passes SDR through unchanged.
+      outputSettings[AVVideoColorPropertiesKey] = VideoColorProperties.bt709
+    }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: outputSettings)
     output.alwaysCopiesSampleData = false
     guard reader.canAdd(output) else {
       throw NSError(

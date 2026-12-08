@@ -1,5 +1,5 @@
 ## 2.60.0
-- **FEAT**(android, iOS, macOS): `getColorFrameStream` streams every frame of a range as raw 8-bit RGB, three bytes a pixel as the video is displayed, with its source timestamp, upright and in presentation order. It works like `getLumaFrameStream` and is meant for analysis that needs color, such as checking a video for flashing lights or saturated red. `LumaFrameConfigs` and the new `ColorFrameConfigs` share their options through `FrameStreamConfigs`.
+- **FEAT**(android, iOS, macOS): `getColorFrameStream` streams every frame of a range as raw 8-bit RGB, three bytes a pixel as the video is displayed (HDR video in the SDR colors its thumbnails show), with its source timestamp, upright and in presentation order. It works like `getLumaFrameStream` and is meant for analysis that needs color, such as checking a video for flashing lights or saturated red. `LumaFrameConfigs` and the new `ColorFrameConfigs` share their options through `FrameStreamConfigs`.
 
 ## 2.59.0
 - **FEAT**: `VideoEffect.shapeMask` and `CustomVideoEffect.shapeMask` limit an effect to the inside of a `LayerShapeMask`, or its outside when inverted, with the mask's soft edge and keyframes timed from the effect's start, in the export and in `VideoEffectPreview`. A custom effect needs no changes.

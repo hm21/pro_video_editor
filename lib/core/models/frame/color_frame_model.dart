@@ -48,7 +48,8 @@ class ColorFrame {
 
   /// Row-major pixels, three bytes each in the order red, green, blue,
   /// `width * height * 3` bytes. The values are gamma-encoded as the video
-  /// is displayed, the way sRGB stores them.
+  /// is displayed, the way sRGB stores them; HDR video arrives in the SDR
+  /// colors its thumbnails show.
   final Uint8List bytes;
 
   /// Share of the requested range decoded so far (0.0 to 1.0).
