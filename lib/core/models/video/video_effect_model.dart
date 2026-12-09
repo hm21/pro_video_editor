@@ -40,8 +40,9 @@ enum VideoEffectType {
   /// shrink until it is sharp again.
   pixelPulse,
 
-  /// The picture flashes white twice a second and is dimmed in between, or
-  /// up to eight times a second as [VideoEffectParams.tempo] asks.
+  /// The picture flashes white twice a second and is dimmed in between.
+  /// [VideoEffectParams.tempo] sets how often, from once every two seconds to
+  /// eight times a second, where each flash fades straight into the next.
   ///
   /// More than three flashes a second can trigger seizures (WCAG 2.3.1), and
   /// flashing effects that overlap in time add their flashes up. Nothing here

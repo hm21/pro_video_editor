@@ -622,8 +622,9 @@ int _strobePeriodOf(Map<String, double> params) => _periodOf(
   min: 3,
 );
 
-/// A white flash at the start of every half second that fades out over the
-/// next two buckets, with the picture dimmed in between so the flashes stand
+/// A white flash at the start of every half second, or every period
+/// [VideoEffectParams.tempo] sets, that fades out over the next two buckets,
+/// with the picture dimmed for the rest of the period so the flashes stand
 /// out, like a strobe light in a dark room.
 ///
 /// [intensity] sets both how bright the flash gets, fully white from 0.75
