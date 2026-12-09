@@ -452,6 +452,7 @@ void main() {
               type == VideoEffectType.negativeFlash) {
             expect(onsets, isNotEmpty, reason: '$type');
           } else {
+            expect(onsets, isEmpty, reason: '$type');
             // A brightness that changes by a tenth would be a flash as well;
             // the strobe's dimming is part of its flashes.
             final levels = frames.map((f) => f.brightness);
@@ -1117,6 +1118,10 @@ void main() {
         // Eight flashes a second, each fading straight into the next.
         expect(cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 4), 3);
         expect(cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 0.5), 24);
+        expect(
+          cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 0.25),
+          48,
+        );
       });
 
       test('a hit plays the default pace whatever the tempo', () {
@@ -1234,6 +1239,28 @@ void main() {
         expect(flashesInASecond(100), 8);
         expect(flashesInASecond(double.infinity), 2);
         expect(flashesInASecond(double.nan), 2);
+      });
+
+      test('a fast strobe keeps its fade, and dims between flashes while '
+          'there is room', () {
+        List<double> flashes(double tempo) => [
+          for (var b = 0; b < 8; b++)
+            frame(VideoEffectType.strobe, {
+              VideoEffectParams.tempo: tempo,
+            }, b).flash,
+        ];
+        double brightness(double tempo, int bucket) => frame(
+          VideoEffectType.strobe,
+          {VideoEffectParams.tempo: tempo},
+          bucket,
+        ).brightness;
+
+        // Eight a second: each flash fades straight into the next.
+        expect(flashes(4), [1, 0.55, 0.2, 1, 0.55, 0.2, 1, 0.55]);
+        expect([for (var b = 0; b < 3; b++) brightness(4, b)], [0, 0, 0]);
+        // Six a second: one dimmed bucket between two flashes.
+        expect(flashes(3), [1, 0.55, 0.2, 0, 1, 0.55, 0.2, 0]);
+        expect(brightness(3, 3), -0.5);
       });
 
       test('an old film flickers by less than the 10% WCAG 2.3.1 counts as '
