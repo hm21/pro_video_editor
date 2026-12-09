@@ -41,19 +41,18 @@ enum VideoEffectType {
   pixelPulse,
 
   /// The picture flashes white twice a second and is dimmed in between.
+  /// [VideoEffectParams.tempo] sets how often, from once every two seconds to
+  /// eight times a second, where each flash fades straight into the next.
   ///
-  /// Two flashes a second stay below the three a second that WCAG 2.3.1 names
-  /// as the limit for content that can trigger seizures, and a faster
-  /// [VideoEffectParams.tempo] never goes past three. Flashing effects that
-  /// overlap in time add their flashes up, so keep one of them active at a
-  /// time to stay within it.
+  /// More than three flashes a second can trigger seizures (WCAG 2.3.1), and
+  /// flashing effects that overlap in time add their flashes up. Nothing here
+  /// limits how often they flash: an app that warns its viewers of flashing
+  /// lights can measure the rendered video.
   strobe,
 
   /// The picture turns into its negative for a moment at the start of every
-  /// second, twice in a row at higher intensities.
-  ///
-  /// At most two flashes a second, like [strobe], and like it only on its
-  /// own: overlapping flashing effects add their flashes up.
+  /// second, twice in a row at higher intensities. It flashes, like
+  /// [strobe].
   negativeFlash,
 
   /// Darkened corners that draw the eye to the center.
@@ -730,10 +729,9 @@ class VideoEffect with TimeRangeMixin {
   /// hit to hit, the noise burst a signal interference opens with, one strobe
   /// flash without the dim and one negative flash without its echo. Every
   /// other effect plays a quarter second. A hit ends early where the next
-  /// trigger starts the next one. A flashing effect flashes once per trigger,
-  /// so keep triggers of [VideoEffectType.strobe] and
-  /// [VideoEffectType.negativeFlash] at least a third of a second apart to
-  /// stay within the three flashes a second that WCAG 2.3.1 allows.
+  /// trigger starts the next one. A flashing effect,
+  /// [VideoEffectType.strobe] or [VideoEffectType.negativeFlash], flashes
+  /// once per trigger, however close together the triggers are.
   ///
   /// A trigger before [startTime] or at or after [endTime] does nothing. Each
   /// trigger lands on the nearest 1/120 s, counted from [startTime]: the
@@ -747,8 +745,7 @@ class VideoEffect with TimeRangeMixin {
   ///
   /// Empty by default, which gives every effect its default look, as does a
   /// param it does not read or a missing one. Each param is clamped into its
-  /// range, so no value breaks an effect, and a flashing effect stays within
-  /// the three flashes a second that WCAG 2.3.1 allows whatever its tempo.
+  /// range, so no value breaks an effect.
   /// NaN and infinite values count as missing, and [toMap] leaves them out.
   final Map<String, double> params;
 
@@ -789,10 +786,7 @@ class VideoEffect with TimeRangeMixin {
   /// two multiply: a fade in starts from nothing whatever the curve says.
   ///
   /// A curve whose points change from frame to frame, as one that follows
-  /// how loud a sound is, can make a bright effect flicker. Keep a full swing
-  /// of a bright effect, from nothing to its full strength and back, to at
-  /// least a third of a second to stay within the three flashes a second that
-  /// WCAG 2.3.1 allows.
+  /// how loud a sound is, can make a bright effect flicker or flash.
   final VideoEffectStrengthCurve? strengthCurve;
 
   /// A shape the effect is limited to, or `null` to apply it to the whole
@@ -1020,8 +1014,8 @@ abstract final class VideoEffectParams {
 
   /// How often a [VideoEffectType.pixelPulse], [VideoEffectType.strobe] or
   /// [VideoEffectType.zoomPulse] repeats, as a share of the default: 0.25 to
-  /// 4, within each effect's own limits. A strobe never flashes more than
-  /// three times a second. Does not apply to a hit of an effect with
+  /// 4, within each effect's own limits; a strobe at 4 flashes eight times a
+  /// second. Does not apply to a hit of an effect with
   /// [VideoEffect.triggers].
   static const tempo = 'tempo';
 

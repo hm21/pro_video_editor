@@ -433,33 +433,26 @@ void main() {
         );
       });
 
-      // WCAG 2.3.1: content must not flash more than three times a second.
-      test('no effect flashes more than three times a second', () {
+      test('only the strobe and the negative flash flash', () {
         for (final type in VideoEffectType.values) {
           final length = videoEffectCycleLengthOf(type);
           final frames = [
             for (var b = 0; b < length; b++) videoEffectFrameFor(type, 1, b),
           ];
-          // The buckets in which a white flash or a negative starts, through
-          // the cycle and one second past it, so a wrap is counted too.
+          // The buckets in which a white flash or a negative starts.
           final onsets = <int>[];
           var wasOn = false;
-          for (var b = 0; b < length + videoEffectFrameRate; b++) {
-            final frame = frames[b % length];
+          for (var b = 0; b < length; b++) {
+            final frame = frames[b];
             final on = frame.flash >= 0.5 || frame.invert >= 0.5;
             if (on && !wasOn) onsets.add(b);
             wasOn = on;
-          }
-          for (var start = 0; start < length; start++) {
-            final inOneSecond = onsets.where(
-              (b) => b >= start && b < start + videoEffectFrameRate,
-            );
-            expect(inOneSecond.length, lessThanOrEqualTo(3), reason: '$type');
           }
           if (type == VideoEffectType.strobe ||
               type == VideoEffectType.negativeFlash) {
             expect(onsets, isNotEmpty, reason: '$type');
           } else {
+            expect(onsets, isEmpty, reason: '$type');
             // A brightness that changes by a tenth would be a flash as well;
             // the strobe's dimming is part of its flashes.
             final levels = frames.map((f) => f.brightness);
@@ -1122,9 +1115,13 @@ void main() {
           cycle(VideoEffectType.pixelPulse, VideoEffectParams.tempo, 4),
           12,
         );
-        // Never more than three flashes a second.
-        expect(cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 4), 8);
+        // Eight flashes a second, each fading straight into the next.
+        expect(cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 4), 3);
         expect(cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 0.5), 24);
+        expect(
+          cycle(VideoEffectType.strobe, VideoEffectParams.tempo, 0.25),
+          48,
+        );
       });
 
       test('a hit plays the default pace whatever the tempo', () {
@@ -1227,42 +1224,43 @@ void main() {
         expect(glow.glowThreshold, closeTo(0.49, 1e-12));
       });
 
-      test('a strobe never flashes more than three times in any second, '
-          'whatever its tempo', () {
-        for (final tempo in <double>[
-          0.25,
-          1,
-          1.4,
-          1.5,
-          1.6,
-          2,
-          3,
-          4,
-          100,
-          double.infinity,
-          double.nan,
-        ]) {
-          final params = {VideoEffectParams.tempo: tempo};
-          final cycle = videoEffectCycleLengthOf(
-            VideoEffectType.strobe,
-            params: params,
-          );
-          // Three seconds of buckets, so every window wraps the cycle.
-          final flashes = [
-            for (var b = 0; b < 3 * videoEffectFrameRate; b++)
-              frame(VideoEffectType.strobe, params, b % cycle).flash == 1,
-          ];
-          for (var start = 0; start <= 2 * videoEffectFrameRate; start++) {
-            expect(
-              flashes
-                  .sublist(start, start + videoEffectFrameRate)
-                  .where((flash) => flash)
-                  .length,
-              lessThanOrEqualTo(3),
-              reason: 'tempo $tempo from bucket $start',
-            );
-          }
-        }
+      test('a strobe flashes as often as its tempo asks, up to eight times '
+          'a second', () {
+        int flashesInASecond(double tempo) => [
+          for (var b = 0; b < videoEffectFrameRate; b++)
+            frame(VideoEffectType.strobe, {VideoEffectParams.tempo: tempo}, b),
+        ].where((f) => f.flash == 1).length;
+
+        expect(flashesInASecond(0.5), 1);
+        expect(flashesInASecond(1), 2);
+        expect(flashesInASecond(2), 4);
+        expect(flashesInASecond(3), 6);
+        expect(flashesInASecond(4), 8);
+        expect(flashesInASecond(100), 8);
+        expect(flashesInASecond(double.infinity), 2);
+        expect(flashesInASecond(double.nan), 2);
+      });
+
+      test('a fast strobe keeps its fade, and dims between flashes while '
+          'there is room', () {
+        List<double> flashes(double tempo) => [
+          for (var b = 0; b < 8; b++)
+            frame(VideoEffectType.strobe, {
+              VideoEffectParams.tempo: tempo,
+            }, b).flash,
+        ];
+        double brightness(double tempo, int bucket) => frame(
+          VideoEffectType.strobe,
+          {VideoEffectParams.tempo: tempo},
+          bucket,
+        ).brightness;
+
+        // Eight a second: each flash fades straight into the next.
+        expect(flashes(4), [1, 0.55, 0.2, 1, 0.55, 0.2, 1, 0.55]);
+        expect([for (var b = 0; b < 3; b++) brightness(4, b)], [0, 0, 0]);
+        // Six a second: one dimmed bucket between two flashes.
+        expect(flashes(3), [1, 0.55, 0.2, 0, 1, 0.55, 0.2, 0]);
+        expect(brightness(3, 3), -0.5);
       });
 
       test('an old film flickers by less than the 10% WCAG 2.3.1 counts as '

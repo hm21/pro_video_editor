@@ -1,3 +1,6 @@
+## 2.61.0
+- **FEAT**: A strobe flashes as often as `VideoEffectParams.tempo` asks, up to eight times a second at 4, instead of at most three; up to a tempo of 1.6 it flashes as before. The docs no longer ask to keep flashing effects within the three flashes a second of WCAG 2.3.1: an app that warns its viewers of flashing lights can measure the rendered video, for example with `getColorFrameStream`.
+
 ## 2.60.0
 - **FEAT**(android, iOS, macOS): `getColorFrameStream` streams every frame of a range as raw 8-bit RGB, three bytes a pixel as the video is displayed (HDR video in the SDR colors its thumbnails show), with its source timestamp, upright and in presentation order. It works like `getLumaFrameStream` and is meant for analysis that needs color, such as checking a video for flashing lights or saturated red. `LumaFrameConfigs` and the new `ColorFrameConfigs` share their options through `FrameStreamConfigs`.
 

@@ -85,9 +85,7 @@ enum ClipTransitionType {
   /// A flash of white light: the picture cuts to the incoming clip at its
   /// peak, halfway through, where it is fully white.
   ///
-  /// It flashes once. Flashes closer than a third of a second apart, from
-  /// flash transitions or flashing video effects, exceed the three flashes a
-  /// second that WCAG 2.3.1 allows; see [flashes]. Overlap transition.
+  /// It flashes once; see [flashes]. Overlap transition.
   flash,
 
   /// A circle reveal: the incoming clip appears inside a circle that grows
@@ -165,10 +163,6 @@ enum ClipTransitionType {
 
   /// Whether the transition flashes: [flash] flashes once, at its midpoint,
   /// and [lightLeak] brightens the picture once, most at its midpoint.
-  ///
-  /// More than three flashes in any second can trigger seizures (WCAG 2.3.1),
-  /// so space flashing transitions, and the flashing video effects near them,
-  /// accordingly.
   bool get flashes => this == flash || this == lightLeak;
 }
 
