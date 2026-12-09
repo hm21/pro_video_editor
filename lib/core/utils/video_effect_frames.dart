@@ -613,12 +613,13 @@ VideoEffectFrame _oldFilm(
 }
 
 /// Buckets between two strobe flashes: two flashes a second, or that times
-/// [VideoEffectParams.tempo], at most three, which WCAG 2.3.1 allows.
+/// [VideoEffectParams.tempo]. At its fastest, eight a second, every flash
+/// fades straight into the next without the dim in between.
 int _strobePeriodOf(Map<String, double> params) => _periodOf(
   videoEffectFrameRate ~/ 2,
   params,
   VideoEffectParams.tempo,
-  min: videoEffectFrameRate ~/ 3,
+  min: 3,
 );
 
 /// A white flash at the start of every half second that fades out over the
@@ -644,7 +645,7 @@ VideoEffectFrame _strobe(
 /// The negative for the first one to four buckets of every second, longer
 /// with more [intensity], or up to five as [VideoEffectParams.length] scales
 /// it. From half intensity on, a one-bucket echo follows a quarter second
-/// later, so there are at most two flashes a second.
+/// later.
 VideoEffectFrame _negativeFlash(
   double intensity,
   int bucket,
