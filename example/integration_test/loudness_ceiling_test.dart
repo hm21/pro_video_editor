@@ -129,12 +129,14 @@ void main() {
   }, skip: !isSupported);
 
   testWidgets('turns down a clip exported without changes', (_) async {
-    // iOS and macOS copy an unchanged clip without encoding it, so they
-    // have to notice it is too loud before choosing to.
+    // iOS and macOS copy an unchanged clip that is within its bitrate
+    // without encoding it, so they have to notice it is too loud before
+    // choosing to. The bitrate sits well above the clip's ~1.4 Mbps.
     VideoRenderData clip({double? maxLoudness}) => VideoRenderData(
       videoSegments: [
         VideoSegment(video: EditorVideo.asset(kVideoEditorExampleH264Path)),
       ],
+      bitrate: 8000000,
       maxLoudness: maxLoudness,
     );
 

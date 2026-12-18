@@ -56,9 +56,16 @@ enum LoudnessCeiling {
     }
     reader.add(output)
 
+    let cancelled = CancelFlag()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         queue.async {
+          // A cancel that came before the read starts: starting a reader
+          // that was cancelled raises an exception, so it is never started.
+          guard !cancelled.isRaised else {
+            continuation.resume(throwing: CancellationError())
+            return
+          }
           guard reader.startReading() else {
             continuation.resume(
               throwing: reader.error
@@ -69,7 +76,7 @@ enum LoudnessCeiling {
           }
           var meter = LoudnessMeter(sampleRate: format.sampleRate, channelCount: format.channels)
           var samples: [Float] = []
-          while let buffer = output.copyNextSampleBuffer() {
+          while !cancelled.isRaised, let buffer = output.copyNextSampleBuffer() {
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let count = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
             if samples.count < count { samples = [Float](repeating: 0, count: count) }
@@ -82,6 +89,14 @@ enum LoudnessCeiling {
             samples.withUnsafeBufferPointer {
               meter.add(UnsafeBufferPointer(rebasing: $0[0..<count]))
             }
+          }
+          // Cancelled here, between two buffers, on the reading queue: a
+          // cancel while copyNextSampleBuffer runs can fault inside
+          // AVFoundation (see BitrateCappedExporter).
+          if cancelled.isRaised {
+            reader.cancelReading()
+            continuation.resume(throwing: CancellationError())
+            return
           }
           switch reader.status {
           case .completed:
@@ -98,7 +113,7 @@ enum LoudnessCeiling {
         }
       }
     } onCancel: {
-      reader.cancelReading()
+      cancelled.raise()
     }
   }
 
@@ -187,4 +202,23 @@ enum LoudnessCeiling {
   }
 
   private static let queue = DispatchQueue(label: "ch.waio.pro_video_editor.loudness")
+
+  /// Raised by a cancelled measurement, read by the reading queue, which
+  /// alone touches the reader; see ``measure(asset:tracks:audioMix:timeRange:)``.
+  private final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raised = false
+
+    var isRaised: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return raised
+    }
+
+    func raise() {
+      lock.lock()
+      raised = true
+      lock.unlock()
+    }
+  }
 }

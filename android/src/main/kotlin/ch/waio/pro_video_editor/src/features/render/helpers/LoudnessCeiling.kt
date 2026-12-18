@@ -60,8 +60,17 @@ internal object LoudnessCeiling {
      *
      * @param shouldStop Polled while decoding; a stopped measurement returns
      *   what it read so far.
+     * @param onProgress The fraction of the track decoded so far.
+     * @param stallTimeoutMs How long the decoder may go without handing back
+     *   any sound before the measurement gives up.
+     * @throws IllegalStateException when the decoder stalls.
      */
-    fun measure(file: File, shouldStop: () -> Boolean = { false }): Double {
+    fun measure(
+        file: File,
+        shouldStop: () -> Boolean = { false },
+        onProgress: (Double) -> Unit = {},
+        stallTimeoutMs: Long = Long.MAX_VALUE,
+    ): Double {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
@@ -69,17 +78,30 @@ internal object LoudnessCeiling {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
                     ?.startsWith("audio/") == true
             } ?: return Double.NEGATIVE_INFINITY
+            val trackFormat = extractor.getTrackFormat(track)
+            val durationUs =
+                if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                    trackFormat.getLong(MediaFormat.KEY_DURATION)
+                } else {
+                    0L
+                }
 
+            var lastSoundAtNs = System.nanoTime()
+            var stalled = false
             var meter: LoudnessMeter? = null
             var meterFormat: PcmRangeDecoder.OutputFormat? = null
             PcmRangeDecoder.decode(
                 extractor = extractor,
                 audioTrackIndex = track,
-                inputFormat = extractor.getTrackFormat(track),
+                inputFormat = trackFormat,
                 startUs = 0,
                 endUs = Long.MAX_VALUE,
                 onFormat = {},
-                onPcm = { pcm, _, format ->
+                onPcm = { pcm, bufferStartUs, format ->
+                    lastSoundAtNs = System.nanoTime()
+                    if (durationUs > 0) {
+                        onProgress((bufferStartUs.toDouble() / durationUs).coerceIn(0.0, 1.0))
+                    }
                     val current = meterFormat
                     if (current == null || current.sampleRate != format.sampleRate ||
                         current.channelCount != format.channelCount
@@ -94,8 +116,12 @@ internal object LoudnessCeiling {
                     }
                     meter?.addPcm16(pcm)
                 },
-                shouldStop = shouldStop,
+                shouldStop = {
+                    stalled = (System.nanoTime() - lastSoundAtNs) / 1_000_000 >= stallTimeoutMs
+                    stalled || shouldStop()
+                },
             )
+            check(!stalled) { "The decoder stalled after ${stallTimeoutMs / 1000}s" }
             return meter?.integratedLoudness() ?: Double.NEGATIVE_INFINITY
         } finally {
             extractor.release()
@@ -110,6 +136,8 @@ internal object LoudnessCeiling {
      * transformer reports there, through [onDone], with null when the file is
      * written. [onStarted] receives the transformer before it starts, so the
      * caller can cancel it.
+     *
+     * @return The started transformer, for its progress.
      */
     fun turnDown(
         context: Context,
@@ -119,7 +147,7 @@ internal object LoudnessCeiling {
         streamable: Boolean,
         onStarted: (Transformer) -> Unit,
         onDone: (ExportException?) -> Unit,
-    ) {
+    ): Transformer {
         val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
             .setEffects(Effects(listOf(VolumeAudioProcessor(gain)), emptyList()))
             .build()
@@ -146,5 +174,6 @@ internal object LoudnessCeiling {
             .build()
         onStarted(transformer)
         transformer.start(composition, output.absolutePath)
+        return transformer
     }
 }

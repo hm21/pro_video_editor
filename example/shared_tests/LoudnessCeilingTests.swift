@@ -115,6 +115,22 @@ final class LoudnessCeilingTests: XCTestCase {
     XCTAssertEqual(after - before, -6, accuracy: 0.05)
   }
 
+  /// A cancel that comes before the read starts must not start a cancelled
+  /// reader, which raises an exception and takes the app down.
+  func testACancelledMeasurementStopsBeforeItReads() async throws {
+    let (composition, track) = try await composition(dbfs: -12)
+    let measurement = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await LoudnessCeiling.measure(
+        asset: composition, tracks: [track], audioMix: nil, timeRange: nil)
+    }
+
+    do {
+      let loudness = try await measurement.value
+      XCTFail("A cancelled measurement read \(loudness) LUFS")
+    } catch is CancellationError {}
+  }
+
   // MARK: Helpers
 
   private func decibels(_ value: Double) -> Float {
