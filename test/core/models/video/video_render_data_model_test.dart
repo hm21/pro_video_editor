@@ -230,6 +230,73 @@ void main() {
     });
   });
 
+  group('VideoRenderData maxLoudness', () {
+    VideoRenderData buildData({double? maxLoudness, bool enableAudio = true}) {
+      return VideoRenderData(
+        id: 'test',
+        videoSegments: [VideoSegment(video: EditorVideo.file('test.mp4'))],
+        maxLoudness: maxLoudness,
+        enableAudio: enableAudio,
+      );
+    }
+
+    test('defaults to null so exports keep their level', () async {
+      expect(buildData().maxLoudness, isNull);
+      expect((await buildData().toAsyncMap())['maxLoudness'], isNull);
+    });
+
+    test('asserts a level between -70 and 0 LUFS', () {
+      for (final level in [-70.5, 0.5, double.nan]) {
+        expect(
+          () => buildData(maxLoudness: level),
+          throwsA(isA<AssertionError>()),
+          reason: '$level',
+        );
+      }
+      expect(buildData(maxLoudness: -70).maxLoudness, -70);
+      expect(buildData(maxLoudness: 0).maxLoudness, 0);
+    });
+
+    test('toAsyncMap sends the value over the platform channel', () async {
+      expect(
+        (await buildData(maxLoudness: -14).toAsyncMap())['maxLoudness'],
+        -14,
+      );
+    });
+
+    test('toMap / fromMap roundtrip preserves the value', () {
+      final data = buildData(maxLoudness: -14.5);
+      expect(data.toMap()['maxLoudness'], -14.5);
+      expect(VideoRenderData.fromMap(data.toMap()).maxLoudness, -14.5);
+      expect(VideoRenderData.fromMap(buildData().toMap()).maxLoudness, isNull);
+    });
+
+    test('fromMap reads a whole number of LUFS', () {
+      final map = buildData().toMap()..['maxLoudness'] = -14;
+      expect(VideoRenderData.fromMap(map).maxLoudness, -14.0);
+    });
+
+    test('copyWith overrides and otherwise keeps the value', () {
+      final data = buildData(maxLoudness: -14);
+      expect(data.copyWith(maxLoudness: -16).maxLoudness, -16);
+      expect(data.copyWith().maxLoudness, -14);
+    });
+
+    test('withQualityPreset forwards the value', () {
+      final data = VideoRenderData.withQualityPreset(
+        videoSegments: [VideoSegment(video: EditorVideo.file('test.mp4'))],
+        qualityPreset: VideoQualityPreset.p720,
+        maxLoudness: -14,
+      );
+      expect(data.maxLoudness, -14);
+    });
+
+    test('equality takes the value into account', () {
+      expect(buildData(maxLoudness: -14), buildData(maxLoudness: -14));
+      expect(buildData(maxLoudness: -14), isNot(buildData(maxLoudness: -16)));
+    });
+  });
+
   group('VideoRenderData qualityConfig output resolution', () {
     VideoRenderData buildData(VideoQualityConfig qualityConfig) {
       return VideoRenderData(

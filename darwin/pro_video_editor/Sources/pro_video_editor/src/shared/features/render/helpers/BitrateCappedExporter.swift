@@ -651,19 +651,19 @@ internal enum BitrateCappedExporter {
     return aacSampleRates.first { $0 >= sampleRate } ?? aacSampleRates.last!
   }
 
-  /// Interleaved 16-bit LPCM reader settings at [format]. The explicit
-  /// channel count plus [channelLayoutData] make `AVAssetReaderAudioMixOutput`
-  /// downmix a >2-channel source to the target layout up front, rather than
-  /// vending the source channel count and leaving the downmix to the AAC
-  /// encoder.
-  static func readerLPCMSettings(_ format: AudioFormat) -> [String: Any] {
+  /// Interleaved 16-bit LPCM reader settings at [format], or 32-bit float
+  /// ones when [float] is set. The explicit channel count plus
+  /// [channelLayoutData] make `AVAssetReaderAudioMixOutput` downmix a
+  /// >2-channel source to the target layout up front, rather than vending the
+  /// source channel count and leaving the downmix to the AAC encoder.
+  static func readerLPCMSettings(_ format: AudioFormat, float: Bool = false) -> [String: Any] {
     return [
       AVFormatIDKey: kAudioFormatLinearPCM,
       AVSampleRateKey: format.sampleRate,
       AVNumberOfChannelsKey: format.channels,
       AVChannelLayoutKey: channelLayoutData(channels: format.channels),
-      AVLinearPCMBitDepthKey: 16,
-      AVLinearPCMIsFloatKey: false,
+      AVLinearPCMBitDepthKey: float ? 32 : 16,
+      AVLinearPCMIsFloatKey: float,
       AVLinearPCMIsBigEndianKey: false,
       AVLinearPCMIsNonInterleaved: false,
     ]

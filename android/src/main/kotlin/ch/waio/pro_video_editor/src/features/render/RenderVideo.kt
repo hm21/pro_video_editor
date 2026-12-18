@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
 import mapFormatToMimeType
 import ch.waio.pro_video_editor.src.features.render.helpers.BitrateCapPolicy
 import ch.waio.pro_video_editor.src.features.render.helpers.EncoderFailureClassifier
+import ch.waio.pro_video_editor.src.features.render.helpers.LoudnessCeiling
 import ch.waio.pro_video_editor.src.features.render.helpers.ResilientVideoEncoderFactory
 import ch.waio.pro_video_editor.src.features.render.helpers.applyComposition
 import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
@@ -233,6 +234,10 @@ class RenderVideo(private val context: Context) {
         }
 
         val shouldStopPolling = AtomicBoolean(false)
+        // Set only by the cancel handle: once the transformer has finished,
+        // [shouldStopPolling] is set too, and the loudness pass after it still
+        // has to tell a cancel apart.
+        val canceled = AtomicBoolean(false)
         val mainHandler = Handler(Looper.getMainLooper())
         var transcodedFiles: List<String> = emptyList()
         var reversedFiles: List<String> = emptyList()
@@ -286,6 +291,7 @@ class RenderVideo(private val context: Context) {
                 onComplete = onComplete,
                 onError = onError,
                 shouldStopPolling = shouldStopPolling,
+                canceled = canceled,
                 mainHandler = mainHandler,
                 transformerRef = transformerRef,
                 outputFileRef = outputFileRef,
@@ -398,6 +404,7 @@ class RenderVideo(private val context: Context) {
                                 onError(error)
                             },
                             shouldStopPolling = shouldStopPolling,
+                            canceled = canceled,
                             mainHandler = mainHandler,
                             transformerRef = transformerRef,
                             outputFileRef = outputFileRef,
@@ -416,6 +423,7 @@ class RenderVideo(private val context: Context) {
 
         // Return cancellation handle
         return RenderJobHandle {
+            canceled.set(true)
             shouldStopPolling.set(true)
             mainHandler.removeCallbacksAndMessages(null)
             transformerRef.get()?.cancel()
@@ -428,6 +436,7 @@ class RenderVideo(private val context: Context) {
             videoTranscoder.cleanupTranscodedFiles(transcodedFiles)
             VideoReverser.cleanupReversedFiles(reversedFiles)
             ClipTransitionRenderer.cleanupFiles(transitionFiles)
+            outputFileRef.get()?.let { loudnessScratchFile(it).delete() }
             if (config.outputPath == null) {
                 outputFileRef.get()?.delete()
             }
@@ -953,6 +962,7 @@ class RenderVideo(private val context: Context) {
         onComplete: (ByteArray?) -> Unit,
         onError: (Throwable) -> Unit,
         shouldStopPolling: AtomicBoolean,
+        canceled: AtomicBoolean,
         mainHandler: Handler,
         transformerRef: AtomicReference<Transformer?>,
         outputFileRef: AtomicReference<File?>,
@@ -1030,22 +1040,40 @@ class RenderVideo(private val context: Context) {
                     if (!renderFinished.compareAndSet(false, true)) return
                     shouldStopPolling.set(true)
                     exportGate.release()
-                    // Ensure 100% progress is always reported before completion
-                    onProgress(1.0)
-                    try {
-                        if (config.outputPath != null) {
-                            // Output saved to file, return null
-                            onComplete(null)
-                        } else {
-                            // Read temporary file and return bytes
-                            val resultBytes = outputFile.readBytes()
-                            onComplete(resultBytes)
+
+                    fun deliver() {
+                        // Ensure 100% progress is always reported before completion
+                        onProgress(1.0)
+                        try {
+                            if (config.outputPath != null) {
+                                // Output saved to file, return null
+                                onComplete(null)
+                            } else {
+                                // Read temporary file and return bytes
+                                val resultBytes = outputFile.readBytes()
+                                onComplete(resultBytes)
+                            }
+                        } catch (e: Exception) {
+                            onError(e)
+                        } finally {
+                            mainHandler.removeCallbacksAndMessages(null)
+                            if (config.outputPath == null) outputFile.delete()
                         }
-                    } catch (e: Exception) {
-                        onError(e)
-                    } finally {
-                        mainHandler.removeCallbacksAndMessages(null)
-                        if (config.outputPath == null) outputFile.delete()
+                    }
+
+                    val maxLoudness = config.maxLoudness
+                    if (maxLoudness == null || !config.enableAudio) {
+                        deliver()
+                    } else {
+                        enforceLoudnessCeiling(
+                            outputFile = outputFile,
+                            maxLoudness = maxLoudness,
+                            streamable = config.shouldOptimizeForNetworkUse,
+                            mainHandler = mainHandler,
+                            transformerRef = transformerRef,
+                            canceled = canceled,
+                            deliver = ::deliver,
+                        )
                     }
                 }
 
@@ -1224,6 +1252,97 @@ class RenderVideo(private val context: Context) {
             }
         }.start()
     }
+
+    /**
+     * Turns [outputFile]'s sound down to [maxLoudness] when the export came out
+     * louder, then calls [deliver] on the main thread; see [LoudnessCeiling].
+     *
+     * A measurement or a second pass that fails leaves the export as it was:
+     * a finished, playable video, only louder than asked. A canceled render
+     * delivers nothing, since its handle has already reported it.
+     */
+    private fun enforceLoudnessCeiling(
+        outputFile: File,
+        maxLoudness: Double,
+        streamable: Boolean,
+        mainHandler: Handler,
+        transformerRef: AtomicReference<Transformer?>,
+        canceled: AtomicBoolean,
+        deliver: () -> Unit,
+    ) {
+        Thread {
+            val measureStartedAt = SystemClock.uptimeMillis()
+            val loudness = try {
+                LoudnessCeiling.measure(outputFile, shouldStop = canceled::get)
+            } catch (e: Exception) {
+                Log.w(RENDER_TAG, "Loudness: measuring the export failed; level kept", e)
+                null
+            }
+            val measureMs = SystemClock.uptimeMillis() - measureStartedAt
+            mainHandler.post {
+                if (canceled.get()) return@post
+                val gain = loudness?.let { LoudnessCeiling.gainFor(it, maxLoudness) }
+                Log.i(
+                    RENDER_TAG,
+                    String.format(
+                        java.util.Locale.US,
+                        "Loudness: export at %.2f LUFS, ceiling %.2f LUFS, measured in %d ms%s",
+                        loudness ?: Double.NaN, maxLoudness, measureMs,
+                        if (gain == null) "" else ", turning down by %.2f dB".format(
+                            java.util.Locale.US, maxLoudness - loudness!!
+                        ),
+                    )
+                )
+                if (gain == null) {
+                    deliver()
+                    return@post
+                }
+                val lowered = loudnessScratchFile(outputFile)
+                val turnDownStartedAt = SystemClock.uptimeMillis()
+                val finish: (Throwable?) -> Unit = finish@{ error ->
+                    if (canceled.get()) {
+                        lowered.delete()
+                        return@finish
+                    }
+                    if (error == null && lowered.renameTo(outputFile)) {
+                        Log.i(
+                            RENDER_TAG,
+                            "Loudness: export turned down in " +
+                                "${SystemClock.uptimeMillis() - turnDownStartedAt} ms"
+                        )
+                    } else {
+                        lowered.delete()
+                        Log.w(
+                            RENDER_TAG,
+                            "Loudness: turning the export down failed; level kept",
+                            error ?: IllegalStateException("Could not replace $outputFile")
+                        )
+                    }
+                    deliver()
+                }
+                try {
+                    LoudnessCeiling.turnDown(
+                        context = context,
+                        input = outputFile,
+                        output = lowered,
+                        gain = gain,
+                        streamable = streamable,
+                        onStarted = { transformerRef.set(it) },
+                        onDone = finish,
+                    )
+                } catch (e: Exception) {
+                    finish(e)
+                }
+            }
+        }.start()
+    }
+
+    /** Where the turned-down copy of [outputFile] is written before it replaces it. */
+    private fun loudnessScratchFile(outputFile: File): File =
+        File(
+            outputFile.parentFile,
+            "${outputFile.nameWithoutExtension}_loudness.${outputFile.extension}"
+        )
 
     /**
      * Decides whether the requested bitrate cap forces the video track through

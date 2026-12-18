@@ -124,9 +124,19 @@ class RenderVideo {
         {
           let sourceBitrate = await MediaInfoExtractor.getVideoBitrate(
             config.videoClips[0].inputPath)
-          if !BitrateCapPolicy.shouldForceEncode(
+          let withinCap = !BitrateCapPolicy.shouldForceEncode(
             requestedBitrate: config.bitrate, sourceBitrates: [sourceBitrate])
-          {
+          // A copy keeps the source's level, so a source louder than the
+          // ceiling goes through the full pipeline, which turns it down.
+          var tooLoud = false
+          if withinCap, let maxLoudness = config.maxLoudness {
+            tooLoud = await LoudnessCeiling.exceeds(
+              maxLoudness, path: config.videoClips[0].inputPath)
+          }
+          if tooLoud {
+            PluginLog.print(
+              "🔉 Bitrate cap: source louder than the loudness ceiling — rendering to turn it down")
+          } else if withinCap {
             PluginLog.print(
               "🚀 Bitrate cap: source (\((sourceBitrate ?? 0) / 1000) kbps) within cap — "
                 + "lossless passthrough export")
@@ -366,7 +376,18 @@ class RenderVideo {
             window: trimRange ?? CMTimeRange(start: .zero, duration: composition.duration),
             audioMix: clipAudioMix)
           temporaryAudioURLs += customAudio.temporaryURLs
-          let audioMix = customAudio.audioMix
+          var audioMix = customAudio.audioMix
+
+          // Measured over the same tracks, mix and window the export reads,
+          // so a mix louder than the ceiling comes out exactly at it.
+          if let maxLoudness = workingConfig.maxLoudness, workingConfig.enableAudio {
+            audioMix = try await LoudnessCeiling.apply(
+              maxLoudness: maxLoudness,
+              composition: composition,
+              tracks: composition.tracks(withMediaType: .audio),
+              audioMix: audioMix,
+              timeRange: trimRange)
+          }
 
           // Get the first video track for orientation info. The layered path
           // handles each layer's orientation itself, so global orientation

@@ -140,6 +140,11 @@ extension AVMutableAudioMixInputParameters {
 /// gets louder and let one that gets quieter clip for up to 50 ms. The
 /// equalizer switches exactly at the cut, starting from silence when it
 /// changes there, as each clip's own chain does on Android.
+///
+/// Last, the tap turns the whole track down by an output gain, which the
+/// loudness ceiling sets on every track of a mix (see ``LoudnessCeiling``).
+/// It sits after the limiter, so a turned-down mix is the measured one,
+/// only quieter.
 enum AudioMixTap {
   /// How fast a mix moves to a new volume: 1.0 per 25 ms, from the start of
   /// the range that sets it. Measured on an export session and an asset
@@ -160,15 +165,17 @@ enum AudioMixTap {
   /// equalizer over mid-tone, an audible click at every buffer.
   static let seekToleranceSeconds = 0.002
 
-  /// A tap for a track the mix plays at [volumes] with [equalizers], or nil
-  /// when the volume never amplifies and nothing is equalized, or the tap
-  /// cannot be created.
+  /// A tap for a track the mix plays at [volumes] with [equalizers], turned
+  /// down by [outputGain], or nil when the volume never amplifies, nothing is
+  /// equalized and the gain is 1, or the tap cannot be created.
   static func make(
     volumes: VolumeSchedule,
-    equalizers: EqualizerSchedule = .flat
+    equalizers: EqualizerSchedule = .flat,
+    outputGain: Float = 1
   ) -> MTAudioProcessingTap? {
-    guard volumes.amplifies || !equalizers.isFlat else { return nil }
+    guard volumes.amplifies || !equalizers.isFlat || outputGain != 1 else { return nil }
     let context = Context(volumes: volumes, equalizers: equalizers)
+    context.outputGain = outputGain
     let clientInfo = Unmanaged.passRetained(context).toOpaque()
     var callbacks = MTAudioProcessingTapCallbacks(
       version: kMTAudioProcessingTapCallbacksVersion_0,
@@ -206,10 +213,19 @@ enum AudioMixTap {
     return tap
   }
 
+  /// The state of [tap], which ``make(volumes:equalizers:outputGain:)``
+  /// created; every tap the render's mixes carry is one of these.
+  static func context(of tap: MTAudioProcessingTap) -> Context {
+    Unmanaged<Context>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+  }
+
   /// The tap's state, owned by the tap from `init` until `finalize`.
   final class Context {
     let volumes: VolumeSchedule
     let equalizers: EqualizerSchedule
+    /// The gain the whole track is turned down by after the limiter. Set it
+    /// only while no mix is running through the tap.
+    var outputGain: Float = 1
     private var limiter = PeakLimiter(sampleRate: 44_100)
     private var equalizerLimiter = PeakLimiter(sampleRate: 44_100)
     private var sampleRate: Double = 44_100
@@ -272,7 +288,7 @@ enum AudioMixTap {
       let equalizes = !equalizers.isFlat
       let amplifies = volumes.amplifies
       let glideStep = AudioMixTap.glidePerSecond / Float(sampleRate)
-      for frame in 0..<frameCount {
+      for frame in 0..<frameCount where equalizes || amplifies {
         let seconds = startSeconds.map { $0 + Double(frame) / sampleRate }
         if equalizes { equalize(buffers, frame: frame, at: seconds) }
         guard amplifies else { continue }
@@ -285,6 +301,19 @@ enum AudioMixTap {
         let gain = limiter.gain(forPeak: peak * volume)
         guard gain < 1 else { continue }
         forEachSample(in: buffers, frame: frame) { sample, _ in sample.pointee *= gain }
+      }
+      if outputGain != 1 { turnDown(buffers, frameCount: frameCount) }
+    }
+
+    /// Multiplies every sample of the first [frameCount] frames by
+    /// [outputGain].
+    private func turnDown(_ buffers: UnsafeMutableAudioBufferListPointer, frameCount: Int) {
+      for buffer in buffers {
+        guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+        let count = min(
+          frameCount * max(Int(buffer.mNumberChannels), 1),
+          Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+        for index in 0..<count { data[index] *= outputGain }
       }
     }
 
