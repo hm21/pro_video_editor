@@ -815,6 +815,12 @@ data class RenderConfig(
      * Exclusive with [maxFrameRate].
      */
     val constantFrameRate: Int? = null,
+    /**
+     * Ceiling for the integrated loudness of the exported sound, in LUFS. A
+     * louder mix is turned down to it; see `LoudnessCeiling`. Null = leave the
+     * level as mixed.
+     */
+    val maxLoudness: Double? = null,
     val enableAudio: Boolean = true,
     val playbackSpeed: Float? = null,
     val colorFilters: List<ColorFilterConfig> = emptyList(),
@@ -981,6 +987,7 @@ data class RenderConfig(
                 bitrate = call.argument<Number>("bitrate")?.toInt(),
                 maxFrameRate = call.argument<Number>("maxFrameRate")?.toInt(),
                 constantFrameRate = call.argument<Number>("constantFrameRate")?.toInt(),
+                maxLoudness = call.argument<Number>("maxLoudness")?.toDouble(),
                 enableAudio = call.argument<Boolean>("enableAudio") ?: true,
                 playbackSpeed = call.argument<Number>("playbackSpeed")?.toFloat(),
                 colorFilters = colorFilters,

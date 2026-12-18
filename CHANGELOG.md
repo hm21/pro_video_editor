@@ -1,3 +1,6 @@
+## 2.62.0
+- **FEAT**(android, iOS, macOS): `VideoRenderData.maxLoudness` turns an export louder than it down to it, measured as integrated loudness in LUFS (ITU-R BS.1770). A quieter export keeps its level; nothing is turned up. The gain comes after the limiter on boosted audio, so it cannot clip. iOS and macOS read the mix once before encoding and lower it while encoding; an unchanged clip that is too loud is encoded instead of copied. Android measures the encoded audio and, only when it is too loud, encodes the audio a second time at the lower level and copies the video; its progress leaves the last 15 % to that. Measuring a 6-second mix took about 0.2 s on the Android emulator and on macOS, and turning it down another 0.4 s on Android.
+
 ## 2.61.0
 - **FEAT**: A strobe flashes as often as `VideoEffectParams.tempo` asks, up to eight times a second at 4, instead of at most three; up to a tempo of 1.6 it flashes as before. The docs no longer ask to keep flashing effects within the three flashes a second of WCAG 2.3.1: an app that warns its viewers of flashing lights can measure the rendered video, for example with `getColorFrameStream`.
 

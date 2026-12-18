@@ -868,6 +868,11 @@ struct RenderConfig: Sendable {
   /// the source's, if higher). Exclusive with [maxFrameRate].
   let constantFrameRate: Int?
 
+  /// Ceiling for the integrated loudness of the exported sound in LUFS: a
+  /// louder mix is turned down to it, see ``LoudnessCeiling`` (nil = leave
+  /// the level as mixed).
+  let maxLoudness: Double?
+
   /// Derive composition frame times from the single source track.
   let preserveSourceFrameTiming: Bool
 
@@ -945,6 +950,7 @@ struct RenderConfig: Sendable {
       bitrate: self.bitrate,
       maxFrameRate: self.maxFrameRate,
       constantFrameRate: self.constantFrameRate,
+      maxLoudness: self.maxLoudness,
       preserveSourceFrameTiming: self.preserveSourceFrameTiming,
       enableAudio: self.enableAudio,
       trimToCommonTrackEnd: self.trimToCommonTrackEnd,
@@ -1039,6 +1045,7 @@ struct RenderConfig: Sendable {
       bitrate: args["bitrate"] as? Int,
       maxFrameRate: (args["maxFrameRate"] as? NSNumber)?.intValue,
       constantFrameRate: (args["constantFrameRate"] as? NSNumber)?.intValue,
+      maxLoudness: (args["maxLoudness"] as? NSNumber)?.doubleValue,
       preserveSourceFrameTiming: args["preserveSourceFrameTiming"] as? Bool ?? false,
       enableAudio: args["enableAudio"] as? Bool ?? true,
       trimToCommonTrackEnd: args["trimToCommonTrackEnd"] as? Bool ?? false,

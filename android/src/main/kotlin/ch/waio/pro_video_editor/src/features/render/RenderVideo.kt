@@ -13,12 +13,14 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import mapFormatToMimeType
 import ch.waio.pro_video_editor.src.features.render.helpers.BitrateCapPolicy
 import ch.waio.pro_video_editor.src.features.render.helpers.EncoderFailureClassifier
+import ch.waio.pro_video_editor.src.features.render.helpers.LoudnessCeiling
 import ch.waio.pro_video_editor.src.features.render.helpers.ResilientVideoEncoderFactory
 import ch.waio.pro_video_editor.src.features.render.helpers.applyComposition
 import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
@@ -71,6 +73,17 @@ class RenderVideo(private val context: Context) {
         private const val RENDER_STALL_TIMEOUT_MS = 20_000L
 
         private const val RENDER_POLL_INTERVAL_MS = 200L
+
+        /**
+         * The share of a render's progress the export gets when a loudness
+         * ceiling follows it; measuring the export takes it up to
+         * [LOUDNESS_TURN_DOWN_PROGRESS], and turning it down, when it has to
+         * be, the rest of the way.
+         */
+        private const val LOUDNESS_EXPORT_PROGRESS = 0.85
+
+        /** Where the progress stands when an export starts to be turned down. */
+        private const val LOUDNESS_TURN_DOWN_PROGRESS = 0.9
 
         /**
          * Media3 error codes that mean "a codec could not be brought up". Each
@@ -233,12 +246,19 @@ class RenderVideo(private val context: Context) {
         }
 
         val shouldStopPolling = AtomicBoolean(false)
+        // Set only by the cancel handle: once the transformer has finished,
+        // [shouldStopPolling] is set too, and the loudness pass after it still
+        // has to tell a cancel apart.
+        val canceled = AtomicBoolean(false)
         val mainHandler = Handler(Looper.getMainLooper())
         var transcodedFiles: List<String> = emptyList()
         var reversedFiles: List<String> = emptyList()
         var transitionFiles: List<String> = emptyList()
         val transformerRef = AtomicReference<Transformer?>(null)
         val outputFileRef = AtomicReference<File?>(null)
+        // The turned-down copy a loudness ceiling is writing, if any, so a
+        // cancel can delete it.
+        val loudnessScratchRef = AtomicReference<File?>(null)
         // Holds the process-wide encoder slot for this render's transformer
         // phase; released on every terminal path (success, error, stall, cancel).
         val exportGate = ExportGateGuard()
@@ -286,9 +306,11 @@ class RenderVideo(private val context: Context) {
                 onComplete = onComplete,
                 onError = onError,
                 shouldStopPolling = shouldStopPolling,
+                canceled = canceled,
                 mainHandler = mainHandler,
                 transformerRef = transformerRef,
                 outputFileRef = outputFileRef,
+                loudnessScratchRef = loudnessScratchRef,
                 exportGate = exportGate,
                 audioTempFilesRef = audioTempFilesRef
             )
@@ -398,9 +420,11 @@ class RenderVideo(private val context: Context) {
                                 onError(error)
                             },
                             shouldStopPolling = shouldStopPolling,
+                            canceled = canceled,
                             mainHandler = mainHandler,
                             transformerRef = transformerRef,
                             outputFileRef = outputFileRef,
+                            loudnessScratchRef = loudnessScratchRef,
                             exportGate = exportGate,
                             audioTempFilesRef = audioTempFilesRef
                         )
@@ -416,6 +440,7 @@ class RenderVideo(private val context: Context) {
 
         // Return cancellation handle
         return RenderJobHandle {
+            canceled.set(true)
             shouldStopPolling.set(true)
             mainHandler.removeCallbacksAndMessages(null)
             transformerRef.get()?.cancel()
@@ -428,6 +453,7 @@ class RenderVideo(private val context: Context) {
             videoTranscoder.cleanupTranscodedFiles(transcodedFiles)
             VideoReverser.cleanupReversedFiles(reversedFiles)
             ClipTransitionRenderer.cleanupFiles(transitionFiles)
+            loudnessScratchRef.get()?.delete()
             if (config.outputPath == null) {
                 outputFileRef.get()?.delete()
             }
@@ -953,9 +979,11 @@ class RenderVideo(private val context: Context) {
         onComplete: (ByteArray?) -> Unit,
         onError: (Throwable) -> Unit,
         shouldStopPolling: AtomicBoolean,
+        canceled: AtomicBoolean,
         mainHandler: Handler,
         transformerRef: AtomicReference<Transformer?>,
         outputFileRef: AtomicReference<File?>,
+        loudnessScratchRef: AtomicReference<File?>,
         exportGate: ExportGateGuard,
         audioTempFilesRef: AtomicReference<List<File>>
     ) {
@@ -1001,6 +1029,11 @@ class RenderVideo(private val context: Context) {
         // Declare transformer before listener to make it accessible
         lateinit var transformer: Transformer
 
+        val maxLoudness = config.maxLoudness?.takeIf { config.enableAudio }
+        // A loudness ceiling measures the export afterwards, so the export
+        // leaves the end of the progress bar to it.
+        val exportProgressShare = if (maxLoudness == null) 1.0 else LOUDNESS_EXPORT_PROGRESS
+
         // Single terminal guard for the transformer phase: whichever of
         // completion, error or the stall watchdog fires first wins, releases the
         // encoder slot and delivers the result exactly once.
@@ -1030,22 +1063,41 @@ class RenderVideo(private val context: Context) {
                     if (!renderFinished.compareAndSet(false, true)) return
                     shouldStopPolling.set(true)
                     exportGate.release()
-                    // Ensure 100% progress is always reported before completion
-                    onProgress(1.0)
-                    try {
-                        if (config.outputPath != null) {
-                            // Output saved to file, return null
-                            onComplete(null)
-                        } else {
-                            // Read temporary file and return bytes
-                            val resultBytes = outputFile.readBytes()
-                            onComplete(resultBytes)
+
+                    fun deliver() {
+                        // Ensure 100% progress is always reported before completion
+                        onProgress(1.0)
+                        try {
+                            if (config.outputPath != null) {
+                                // Output saved to file, return null
+                                onComplete(null)
+                            } else {
+                                // Read temporary file and return bytes
+                                val resultBytes = outputFile.readBytes()
+                                onComplete(resultBytes)
+                            }
+                        } catch (e: Exception) {
+                            onError(e)
+                        } finally {
+                            mainHandler.removeCallbacksAndMessages(null)
+                            if (config.outputPath == null) outputFile.delete()
                         }
-                    } catch (e: Exception) {
-                        onError(e)
-                    } finally {
-                        mainHandler.removeCallbacksAndMessages(null)
-                        if (config.outputPath == null) outputFile.delete()
+                    }
+
+                    if (maxLoudness == null) {
+                        deliver()
+                    } else {
+                        enforceLoudnessCeiling(
+                            outputFile = outputFile,
+                            maxLoudness = maxLoudness,
+                            streamable = config.shouldOptimizeForNetworkUse,
+                            mainHandler = mainHandler,
+                            transformerRef = transformerRef,
+                            scratchRef = loudnessScratchRef,
+                            canceled = canceled,
+                            onProgress = onProgress,
+                            deliver = ::deliver,
+                        )
                     }
                 }
 
@@ -1172,7 +1224,7 @@ class RenderVideo(private val context: Context) {
                                     val now = SystemClock.uptimeMillis()
                                     val percent = progressHolder.progress
                                     if (percent >= 0) {
-                                        onProgress(percent / 100.0)
+                                        onProgress(percent / 100.0 * exportProgressShare)
                                         if (percent > lastProgress) {
                                             lastProgress = percent
                                             lastAdvanceAt = now
@@ -1186,24 +1238,7 @@ class RenderVideo(private val context: Context) {
                                         Transformer.PROGRESS_STATE_UNAVAILABLE
                                     if (!trackable) lastAdvanceAt = now
 
-                                    // Adaptive stall bound. Media3 reports whole-
-                                    // percent progress, so a fixed bound would
-                                    // false-kill any render slower than 1% per bound
-                                    // (a ~34-min render at the 20s floor). Tolerate
-                                    // 3× the average time-per-percent seen so far —
-                                    // a legitimately slow long render is never killed
-                                    // — but at least RENDER_STALL_TIMEOUT_MS so a
-                                    // stuck-at-0 wedge is still caught quickly and
-                                    // releases the gate.
-                                    val bound =
-                                        if (lastProgress > 0) {
-                                            maxOf(
-                                                RENDER_STALL_TIMEOUT_MS,
-                                                3 * (now - startedAt) / lastProgress,
-                                            )
-                                        } else {
-                                            RENDER_STALL_TIMEOUT_MS
-                                        }
+                                    val bound = stallBoundMs(startedAt, now, lastProgress)
                                     if (trackable && now - lastAdvanceAt >= bound) {
                                         failRenderStalled(lastProgress.coerceAtLeast(0) / 100.0)
                                         return
@@ -1224,6 +1259,203 @@ class RenderVideo(private val context: Context) {
             }
         }.start()
     }
+
+    /**
+     * Turns [outputFile]'s sound down to [maxLoudness] when the export came out
+     * louder, then calls [deliver] on the main thread; see [LoudnessCeiling].
+     *
+     * A measurement or a second pass that fails or stalls leaves the export
+     * as it was: a finished, playable video, only louder than asked. A
+     * canceled render delivers nothing, since its handle has already reported
+     * it. Reports progress from [LOUDNESS_EXPORT_PROGRESS] on.
+     */
+    private fun enforceLoudnessCeiling(
+        outputFile: File,
+        maxLoudness: Double,
+        streamable: Boolean,
+        mainHandler: Handler,
+        transformerRef: AtomicReference<Transformer?>,
+        scratchRef: AtomicReference<File?>,
+        canceled: AtomicBoolean,
+        onProgress: (Double) -> Unit,
+        deliver: () -> Unit,
+    ) {
+        Thread {
+            val measureStartedAt = SystemClock.uptimeMillis()
+            var reportedPercent = -1
+            val loudness = try {
+                LoudnessCeiling.measure(
+                    outputFile,
+                    shouldStop = canceled::get,
+                    onProgress = { fraction ->
+                        // Once per whole percent, not once per audio buffer.
+                        val percent = (fraction * 100).toInt()
+                        if (percent > reportedPercent) {
+                            reportedPercent = percent
+                            val progress = LOUDNESS_EXPORT_PROGRESS + percent / 100.0 *
+                                (LOUDNESS_TURN_DOWN_PROGRESS - LOUDNESS_EXPORT_PROGRESS)
+                            mainHandler.post { if (!canceled.get()) onProgress(progress) }
+                        }
+                    },
+                    stallTimeoutMs = RENDER_STALL_TIMEOUT_MS,
+                )
+            } catch (e: Exception) {
+                Log.w(RENDER_TAG, "Loudness: measuring the export failed; level kept", e)
+                null
+            }
+            val measureMs = SystemClock.uptimeMillis() - measureStartedAt
+            mainHandler.post {
+                if (canceled.get()) return@post
+                val gain = loudness?.let { LoudnessCeiling.gainFor(it, maxLoudness) }
+                Log.i(
+                    RENDER_TAG,
+                    String.format(
+                        java.util.Locale.US,
+                        "Loudness: export at %.2f LUFS, ceiling %.2f LUFS, measured in %d ms%s",
+                        loudness ?: Double.NaN, maxLoudness, measureMs,
+                        if (gain == null) "" else ", turning down by %.2f dB".format(
+                            java.util.Locale.US, maxLoudness - loudness!!
+                        ),
+                    )
+                )
+                if (gain == null) {
+                    deliver()
+                    return@post
+                }
+                turnDown(
+                    outputFile = outputFile,
+                    gain = gain,
+                    streamable = streamable,
+                    mainHandler = mainHandler,
+                    transformerRef = transformerRef,
+                    scratchRef = scratchRef,
+                    canceled = canceled,
+                    onProgress = onProgress,
+                    deliver = deliver,
+                )
+            }
+        }.start()
+    }
+
+    /**
+     * Replaces [outputFile] with a copy whose sound is at [gain], then calls
+     * [deliver]. Runs on the main thread. A second pass that fails or stalls
+     * keeps the export at its level.
+     */
+    private fun turnDown(
+        outputFile: File,
+        gain: Float,
+        streamable: Boolean,
+        mainHandler: Handler,
+        transformerRef: AtomicReference<Transformer?>,
+        scratchRef: AtomicReference<File?>,
+        canceled: AtomicBoolean,
+        onProgress: (Double) -> Unit,
+        deliver: () -> Unit,
+    ) {
+        // Named apart from anything a caller could keep next to its output.
+        val lowered = File(
+            outputFile.parentFile,
+            "${outputFile.nameWithoutExtension}_loudness_${UUID.randomUUID()}" +
+                ".${outputFile.extension}"
+        )
+        scratchRef.set(lowered)
+        val startedAt = SystemClock.uptimeMillis()
+        var finished = false
+        val finish: (Throwable?) -> Unit = finish@{ error ->
+            if (finished) return@finish
+            finished = true
+            scratchRef.set(null)
+            if (canceled.get()) {
+                lowered.delete()
+                return@finish
+            }
+            if (error == null && lowered.renameTo(outputFile)) {
+                Log.i(
+                    RENDER_TAG,
+                    "Loudness: export turned down in ${SystemClock.uptimeMillis() - startedAt} ms"
+                )
+            } else {
+                lowered.delete()
+                Log.w(
+                    RENDER_TAG,
+                    "Loudness: turning the export down failed; level kept",
+                    error ?: IllegalStateException("Could not replace $outputFile")
+                )
+            }
+            deliver()
+        }
+        val transformer = try {
+            LoudnessCeiling.turnDown(
+                context = context,
+                input = outputFile,
+                output = lowered,
+                gain = gain,
+                streamable = streamable,
+                onStarted = { transformerRef.set(it) },
+                onDone = finish,
+            )
+        } catch (e: Exception) {
+            finish(e)
+            return
+        }
+
+        // Progress, and the same stall bound as the export: a second pass
+        // that stops moving is cancelled and the export kept at its level.
+        val progressHolder = ProgressHolder()
+        mainHandler.post(object : Runnable {
+            private var lastProgress = -1
+            private var lastAdvanceAt = startedAt
+
+            override fun run() {
+                if (finished || canceled.get()) return
+                val state = transformer.getProgress(progressHolder)
+                val now = SystemClock.uptimeMillis()
+                val percent = progressHolder.progress
+                if (percent >= 0) {
+                    onProgress(
+                        LOUDNESS_TURN_DOWN_PROGRESS +
+                            percent / 100.0 * (1 - LOUDNESS_TURN_DOWN_PROGRESS)
+                    )
+                    if (percent > lastProgress) {
+                        lastProgress = percent
+                        lastAdvanceAt = now
+                    }
+                }
+                if (state == Transformer.PROGRESS_STATE_UNAVAILABLE) lastAdvanceAt = now
+                if (now - lastAdvanceAt >= stallBoundMs(startedAt, now, lastProgress)) {
+                    try {
+                        transformer.cancel()
+                    } catch (_: Exception) {
+                    }
+                    finish(
+                        IllegalStateException(
+                            "Turning the export down stalled at ${lastProgress.coerceAtLeast(0)}%"
+                        )
+                    )
+                    return
+                }
+                mainHandler.postDelayed(this, RENDER_POLL_INTERVAL_MS)
+            }
+        })
+    }
+
+    /**
+     * How long an encode that reached [lastProgress] percent after starting at
+     * [startedAt] may go without advancing before it counts as stalled.
+     *
+     * Media3 reports whole-percent progress, so a fixed bound would false-kill
+     * any render slower than 1% per bound (a ~34-min render at the 20s floor).
+     * It tolerates 3× the average time per percent seen so far — a slow long
+     * render is never killed — but at least [RENDER_STALL_TIMEOUT_MS], so a
+     * stuck-at-0 wedge is still caught quickly and releases the gate.
+     */
+    private fun stallBoundMs(startedAt: Long, now: Long, lastProgress: Int): Long =
+        if (lastProgress > 0) {
+            maxOf(RENDER_STALL_TIMEOUT_MS, 3 * (now - startedAt) / lastProgress)
+        } else {
+            RENDER_STALL_TIMEOUT_MS
+        }
 
     /**
      * Decides whether the requested bitrate cap forces the video track through

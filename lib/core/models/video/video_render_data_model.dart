@@ -49,6 +49,7 @@ class VideoRenderData {
     this.bitrate,
     this.maxFrameRate,
     this.constantFrameRate,
+    this.maxLoudness,
     this.shouldOptimizeForNetworkUse = false,
     this.imageBytesWithCropping = false,
   }) : id = id ?? uniqueTaskId(),
@@ -88,6 +89,10 @@ class VideoRenderData {
          constantFrameRate == null || !preserveSourceFrameTiming,
          '[constantFrameRate] and [preserveSourceFrameTiming] cannot both be '
          'set',
+       ),
+       assert(
+         maxLoudness == null || (maxLoudness >= -70 && maxLoudness <= 0),
+         '[maxLoudness] must be between -70 and 0 LUFS',
        ),
        assert(
          _everyKeyHasABackground(composition, chromaKey, videoSegments),
@@ -155,6 +160,7 @@ class VideoRenderData {
     int? bitrateOverride,
     int? maxFrameRate,
     int? constantFrameRate,
+    double? maxLoudness,
     List<ColorFilter> colorFilters = const [],
     List<VideoEffect> effects = const [],
     List<CustomVideoEffect> customEffects = const [],
@@ -182,6 +188,7 @@ class VideoRenderData {
       bitrate: bitrateOverride ?? qualityConfig.bitrate,
       maxFrameRate: maxFrameRate,
       constantFrameRate: constantFrameRate,
+      maxLoudness: maxLoudness,
       colorFilters: colorFilters,
       effects: effects,
       customEffects: customEffects,
@@ -417,6 +424,29 @@ class VideoRenderData {
   /// Other platforms ignore this option.
   final bool preserveSourceFrameTiming;
 
+  /// The loudest the exported audio may be, in LUFS.
+  ///
+  /// The render measures the integrated loudness of the exported mix as
+  /// ITU-R BS.1770 defines it and, when the mix is louder than
+  /// [maxLoudness], turns all of it down by the same gain until it sits at
+  /// [maxLoudness]. A mix at or below it, or less than 0.1 LU above it, is
+  /// exported as it is: the render never turns audio up. `-14` is the level
+  /// most streaming platforms play at.
+  ///
+  /// The gain comes after the limiter that keeps boosted clips and audio
+  /// tracks below -1 dBFS, so it lowers the peaks along with the level and
+  /// cannot clip. On iOS and macOS the render reads the mix once before
+  /// encoding it and lowers it while encoding. On Android it measures the
+  /// encoded audio and, only when it is too loud, encodes the audio once
+  /// more at the lower level, copying the video as it is.
+  ///
+  /// Measuring reads the whole audio a second time, which adds to the
+  /// export time. When `null` (default), the audio keeps its level. Ignored
+  /// when [enableAudio] is `false`.
+  ///
+  /// **Note:** Ignored on Web, Windows and Linux.
+  final double? maxLoudness;
+
   /// Whether to optimize the video for network streaming (fast start).
   ///
   /// When `true`, the video metadata (moov atom) is moved to the beginning
@@ -640,6 +670,7 @@ class VideoRenderData {
       'bitrate': bitrate ?? qualityConfig?.bitrate,
       'maxFrameRate': maxFrameRate,
       'constantFrameRate': constantFrameRate,
+      'maxLoudness': maxLoudness,
       'preserveSourceFrameTiming': preserveSourceFrameTiming,
       'scaleX': scaleX,
       'scaleY': scaleY,
@@ -676,6 +707,7 @@ class VideoRenderData {
     int? bitrate,
     int? maxFrameRate,
     int? constantFrameRate,
+    double? maxLoudness,
     bool? preserveSourceFrameTiming,
     bool? shouldOptimizeForNetworkUse,
     bool? imageBytesWithCropping,
@@ -701,6 +733,7 @@ class VideoRenderData {
       bitrate: bitrate ?? this.bitrate,
       maxFrameRate: maxFrameRate ?? this.maxFrameRate,
       constantFrameRate: constantFrameRate ?? this.constantFrameRate,
+      maxLoudness: maxLoudness ?? this.maxLoudness,
       preserveSourceFrameTiming:
           preserveSourceFrameTiming ?? this.preserveSourceFrameTiming,
       shouldOptimizeForNetworkUse:
@@ -834,6 +867,7 @@ class VideoRenderData {
       'bitrate': bitrate,
       'maxFrameRate': maxFrameRate,
       'constantFrameRate': constantFrameRate,
+      'maxLoudness': maxLoudness,
       'preserveSourceFrameTiming': preserveSourceFrameTiming,
       'shouldOptimizeForNetworkUse': shouldOptimizeForNetworkUse,
       'imageBytesWithCropping': imageBytesWithCropping,
@@ -915,6 +949,7 @@ class VideoRenderData {
       constantFrameRate: map['constantFrameRate'] != null
           ? safeParseInt(map['constantFrameRate'])
           : null,
+      maxLoudness: tryParseDouble(map['maxLoudness']),
       shouldOptimizeForNetworkUse: map['shouldOptimizeForNetworkUse'] as bool,
       imageBytesWithCropping: map['imageBytesWithCropping'] as bool,
     );
@@ -947,6 +982,7 @@ class VideoRenderData {
         'bitrate: $bitrate, '
         'maxFrameRate: $maxFrameRate, '
         'constantFrameRate: $constantFrameRate, '
+        'maxLoudness: $maxLoudness, '
         'preserveSourceFrameTiming: $preserveSourceFrameTiming, '
         'shouldOptimizeForNetworkUse: $shouldOptimizeForNetworkUse, '
         'imageBytesWithCropping: $imageBytesWithCropping)';
@@ -976,6 +1012,7 @@ class VideoRenderData {
         other.bitrate == bitrate &&
         other.maxFrameRate == maxFrameRate &&
         other.constantFrameRate == constantFrameRate &&
+        other.maxLoudness == maxLoudness &&
         other.preserveSourceFrameTiming == preserveSourceFrameTiming &&
         other.shouldOptimizeForNetworkUse == shouldOptimizeForNetworkUse &&
         other.imageBytesWithCropping == imageBytesWithCropping;
@@ -1003,6 +1040,7 @@ class VideoRenderData {
         bitrate.hashCode ^
         maxFrameRate.hashCode ^
         constantFrameRate.hashCode ^
+        maxLoudness.hashCode ^
         preserveSourceFrameTiming.hashCode ^
         shouldOptimizeForNetworkUse.hashCode ^
         imageBytesWithCropping.hashCode;
