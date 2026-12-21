@@ -74,7 +74,9 @@ class LayeredCompositionBuilder(
      * Chroma key for clips that carry neither their own nor a layer key.
      * Resolved per clip as `clip ?: layer ?: global`; never merged.
      */
-    private val globalChromaKey: ChromaKeyConfig? = null
+    private val globalChromaKey: ChromaKeyConfig? = null,
+    /** Whether an HDR source is tone-mapped to SDR; see [HdrToneMapping]. */
+    private val toneMapHdrToSdr: Boolean = false
 ) {
     val mediaInfoExtractor = MediaInfoExtractor(context)
 
@@ -423,6 +425,7 @@ class LayeredCompositionBuilder(
 
         return Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), compositionEffects))
+            .setHdrMode(HdrToneMapping.hdrMode(toneMapHdrToSdr))
             .build()
     }
 

@@ -1,3 +1,6 @@
+## 2.64.0
+- **FEAT**(android): `VideoRenderData.toneMapHdrToSdr` exports an HDR source (HLG or PQ) as 8-bit SDR, so an `mp4` is H.264 instead of 10-bit HEVC. Off by default; iOS and macOS ignore it, as their H.264 export of an HDR source is already SDR.
+
 ## 2.63.0
 - **FEAT**(android, iOS, macOS): `ImageLayer.glass` turns an image layer into glass that bends the picture beneath it, such as a text whose letters are cut from glass. The layer's image is a map of where the glass is and how thick; `LayerGlass` sets how far it bends the picture, how wide its rounded edge is, how much it blurs what lies behind it and how far the colors part. The glass moves, turns, scales and fades with the layer's animations and keyframes, plays a sequence of maps and works with a shape mask.
 

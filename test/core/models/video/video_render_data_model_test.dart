@@ -31,6 +31,36 @@ import 'package:pro_video_editor/core/models/video/video_speed_ramp_model.dart';
 import 'package:pro_video_editor/core/utils/video_effect_frames.dart';
 
 void main() {
+  test('HDR to SDR tone-mapping is off by default and survives the render '
+      'channel and saved edits', () async {
+    final segments = [VideoSegment(video: EditorVideo.file('test.mp4'))];
+    final kept = VideoRenderData(id: 'hdr', videoSegments: segments);
+    expect(kept.toneMapHdrToSdr, isFalse);
+    expect((await kept.toAsyncMap())['toneMapHdrToSdr'], isFalse);
+    final saved = kept.toMap()..remove('toneMapHdrToSdr');
+    expect(VideoRenderData.fromMap(saved).toneMapHdrToSdr, isFalse);
+
+    final data = VideoRenderData(
+      id: 'hdr',
+      videoSegments: segments,
+      toneMapHdrToSdr: true,
+    );
+    expect((await data.toAsyncMap())['toneMapHdrToSdr'], isTrue);
+    final restored = VideoRenderData.fromMap(data.toMap());
+    expect(restored.toneMapHdrToSdr, isTrue);
+    expect(restored.copyWith().toneMapHdrToSdr, isTrue);
+    expect(restored.copyWith(toneMapHdrToSdr: false), isNot(restored));
+    expect(restored.toString(), contains('toneMapHdrToSdr: true'));
+    expect(
+      VideoRenderData.withQualityPreset(
+        videoSegments: segments,
+        qualityPreset: VideoQualityPreset.p720,
+        toneMapHdrToSdr: true,
+      ).toneMapHdrToSdr,
+      isTrue,
+    );
+  });
+
   test(
     'source frame timing survives the render channel and saved edits',
     () async {

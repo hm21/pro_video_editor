@@ -848,6 +848,12 @@ data class RenderConfig(
     val endUs: Long? = null,
     /** Whether to optimize the video for network streaming (fast start). */
     val shouldOptimizeForNetworkUse: Boolean = true,
+    /**
+     * Whether an HDR source is tone-mapped to SDR while it renders. Without it
+     * the export stays HDR, which an H.264 output cannot carry, so Media3
+     * falls back to HEVC.
+     */
+    val toneMapHdrToSdr: Boolean = false,
     /** Whether to apply cropping to the image overlay along with the video. */
     val imageBytesWithCropping: Boolean = false
 ) {
@@ -1006,6 +1012,7 @@ data class RenderConfig(
                 endUs = call.argument<Number?>("endUs")?.toLong(),
                 shouldOptimizeForNetworkUse = call.argument<Boolean>("shouldOptimizeForNetworkUse")
                     ?: true,
+                toneMapHdrToSdr = call.argument<Boolean>("toneMapHdrToSdr") ?: false,
                 imageBytesWithCropping = call.argument<Boolean>("imageBytesWithCropping") ?: false
             )
         }

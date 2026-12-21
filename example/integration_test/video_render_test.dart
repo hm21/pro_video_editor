@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -872,6 +873,33 @@ void main() {
         reason: 'HEVC trim duration incorrect',
       );
     });
+
+    // Android keeps an HDR source HDR, and as H.264 cannot carry HDR the mp4
+    // comes out as 10-bit HEVC. With toneMapHdrToSdr the same export is H.264,
+    // read here from the sample entry of the video track.
+    testWidgets('toneMapHdrToSdr exports H.264 instead of HEVC', (_) async {
+      final result = await ProVideoEditor.instance.renderVideo(
+        VideoRenderData(
+          videoSegments: [
+            VideoSegment(
+              video: hevcVideo,
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 2),
+            ),
+          ],
+          outputFormat: VideoOutputFormat.mp4,
+          toneMapHdrToSdr: true,
+        ),
+      );
+      final boxes = latin1.decode(result);
+
+      expect(boxes.contains('avc1'), isTrue, reason: 'the export is not H.264');
+      expect(
+        boxes.contains('hvc1') || boxes.contains('hev1'),
+        isFalse,
+        reason: 'the export is HEVC',
+      );
+    }, skip: !isAndroid);
 
     // iOS/macOS pre-transcode only this window of the source. That export
     // ends its audio track ~40 ms before its video, which trimToCommonTrackEnd

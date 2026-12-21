@@ -81,7 +81,8 @@ fun applyComposition(
             audioTracks = config.audioTracks,
             globalStartUs = config.startUs,
             globalEndUs = config.endUs,
-            globalChromaKey = config.chromaKey
+            globalChromaKey = config.chromaKey,
+            toneMapHdrToSdr = config.toneMapHdrToSdr
         )
         val built = deletingOnFailure(layeredBuilder.temporaryFiles) {
             layeredBuilder.build()

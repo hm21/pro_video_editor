@@ -424,6 +424,14 @@ class MockVideoRenderData extends _i1.Mock implements _i4.VideoRenderData {
           as bool);
 
   @override
+  bool get toneMapHdrToSdr =>
+      (super.noSuchMethod(
+            Invocation.getter(#toneMapHdrToSdr),
+            returnValue: false,
+          )
+          as bool);
+
+  @override
   bool get imageBytesWithCropping =>
       (super.noSuchMethod(
             Invocation.getter(#imageBytesWithCropping),
@@ -474,6 +482,7 @@ class MockVideoRenderData extends _i1.Mock implements _i4.VideoRenderData {
     double? maxLoudness,
     bool? preserveSourceFrameTiming,
     bool? shouldOptimizeForNetworkUse,
+    bool? toneMapHdrToSdr,
     bool? imageBytesWithCropping,
   }) =>
       (super.noSuchMethod(
@@ -501,6 +510,7 @@ class MockVideoRenderData extends _i1.Mock implements _i4.VideoRenderData {
               #maxLoudness: maxLoudness,
               #preserveSourceFrameTiming: preserveSourceFrameTiming,
               #shouldOptimizeForNetworkUse: shouldOptimizeForNetworkUse,
+              #toneMapHdrToSdr: toneMapHdrToSdr,
               #imageBytesWithCropping: imageBytesWithCropping,
             }),
             returnValue: _FakeVideoRenderData_2(
@@ -529,6 +539,7 @@ class MockVideoRenderData extends _i1.Mock implements _i4.VideoRenderData {
                 #maxLoudness: maxLoudness,
                 #preserveSourceFrameTiming: preserveSourceFrameTiming,
                 #shouldOptimizeForNetworkUse: shouldOptimizeForNetworkUse,
+                #toneMapHdrToSdr: toneMapHdrToSdr,
                 #imageBytesWithCropping: imageBytesWithCropping,
               }),
             ),

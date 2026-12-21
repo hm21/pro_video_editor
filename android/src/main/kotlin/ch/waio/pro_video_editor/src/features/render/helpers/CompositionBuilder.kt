@@ -174,7 +174,9 @@ class CompositionBuilder(
         }
 
         // Build final composition
-        val composition = Composition.Builder(sequences).build()
+        val composition = Composition.Builder(sequences)
+            .setHdrMode(HdrToneMapping.hdrMode(config.toneMapHdrToSdr))
+            .build()
         Log.d(RENDER_TAG, "Composition created successfully with ${sequences.size} sequences")
 
         return composition
