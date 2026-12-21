@@ -9,7 +9,11 @@ import 'package:pro_video_editor/core/models/image/keyframe_clock_point_model.da
 import 'package:pro_video_editor/core/models/image/layer_audio_visualizer_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_blend_mode_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_censor_model.dart';
+import 'package:pro_video_editor/core/models/image/layer_glass_model.dart';
 import 'package:pro_video_editor/core/models/image/timeline_keyframe_model.dart';
+import 'package:pro_video_editor/core/models/video/editor_video_model.dart';
+import 'package:pro_video_editor/core/models/video/video_render_data_model.dart';
+import 'package:pro_video_editor/core/models/video/video_segment_model.dart';
 
 void main() {
   group('ImageLayer', () {
@@ -224,6 +228,88 @@ void main() {
         expect(restored.startTime, const Duration(seconds: 3));
         expect(restored.offset, const Offset(50.5, 75.0));
         expect(restored.size, const Size(200.0, 100.0));
+      });
+    });
+
+    group('glass', () {
+      const glass = LayerGlass(refraction: -12, bevel: 4);
+
+      test('is null by default', () {
+        final layer = ImageLayer(image: image);
+
+        expect(layer.glass, isNull);
+        expect(ImageLayer.fromMap(layer.toMap()).glass, isNull);
+      });
+
+      test('survives toMap / fromMap and copyWith', () {
+        final layer = ImageLayer(image: image, glass: glass);
+
+        expect(ImageLayer.fromMap(layer.toMap()).glass, glass);
+        expect(layer.copyWith(loop: false).glass, glass);
+        expect(ImageLayer(image: image).copyWith(glass: glass), layer);
+        expect(layer, isNot(ImageLayer(image: image)));
+      });
+
+      test('plays a sequence of maps', () {
+        final layer = ImageLayer.sequence(
+          frames: [
+            ImageLayerFrame(image: image, duration: const Duration(seconds: 1)),
+          ],
+          glass: glass,
+        );
+
+        expect(layer.glass, glass);
+        expect(layer.frames, hasLength(1));
+      });
+
+      test('is not combined with a censor or a blend mode', () {
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            censor: const LayerCensor.blur(),
+          ),
+          throwsAssertionError,
+        );
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            blendMode: LayerBlendMode.screen,
+          ),
+          throwsAssertionError,
+        );
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            audioVisualizer: LayerAudioVisualizer(
+              style: AudioVisualizerStyle.bars,
+              bandCount: 8,
+              levels: Float32List(8),
+            ),
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      test('reaches the platform with a render', () async {
+        Future<Object?> sent(ImageLayer layer) async {
+          final map = await VideoRenderData(
+            videoSegments: [VideoSegment(video: EditorVideo.file('clip.mp4'))],
+            imageLayers: [layer],
+          ).toAsyncMap();
+          return (map['imageLayers'] as List<Map<String, dynamic>>)
+              .single['glass'];
+        }
+
+        expect(await sent(ImageLayer(image: image, glass: glass)), {
+          'refraction': -12.0,
+          'bevel': 4.0,
+          'blur': 0.0,
+          'dispersion': 0.0,
+        });
+        expect(await sent(ImageLayer(image: image)), isNull);
       });
     });
 

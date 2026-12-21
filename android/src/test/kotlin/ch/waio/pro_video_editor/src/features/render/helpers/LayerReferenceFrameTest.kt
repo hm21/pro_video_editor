@@ -1,6 +1,7 @@
 package ch.waio.pro_video_editor.src.features.render.helpers
 
 import ch.waio.pro_video_editor.src.features.render.models.LayerAnimationConfig
+import ch.waio.pro_video_editor.src.features.render.models.LayerGlassConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -19,6 +20,7 @@ internal class LayerReferenceFrameTest {
         width: Double? = null,
         height: Double? = null,
         animations: List<LayerAnimationConfig> = emptyList(),
+        glass: LayerGlassConfig? = null,
     ) = VideoSequenceBuilder.ImageLayerConfig(
         image = null,
         scaleX = null,
@@ -28,6 +30,7 @@ internal class LayerReferenceFrameTest {
         width = width,
         height = height,
         animations = animations,
+        glass = glass,
     )
 
     @Test
@@ -161,6 +164,19 @@ internal class LayerReferenceFrameTest {
         assertEquals(270, onClip.y)
         assertNull(onClip.width)
         assertEquals(0.5, onClip.naturalSizeScale)
+    }
+
+    /** Glass bends by a length, which is shorter on a smaller clip. */
+    @Test
+    fun theGlassOfALayerScalesWithIt() {
+        val glass = LayerGlassConfig(refraction = -30.0, bevel = 9.0, blur = 3.0, dispersion = 0.2)
+
+        val onClip = layer(x = 0, y = 0, glass = glass).scaledToClipFrame(1.0 / 3.0)
+
+        assertEquals(-10.0, onClip.glass!!.refraction, 1e-9)
+        assertEquals(3.0, onClip.glass!!.bevel, 1e-9)
+        assertEquals(1.0, onClip.glass!!.blur, 1e-9)
+        assertEquals(0.2, onClip.glass!!.dispersion, 1e-9)
     }
 
     /** A stretched layer fills whatever frame it lands on. */

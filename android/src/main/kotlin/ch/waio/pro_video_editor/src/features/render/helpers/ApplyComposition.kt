@@ -68,7 +68,8 @@ fun applyComposition(
                 audioVisualizer = imageLayer.audioVisualizer,
                 blendMode = imageLayer.blendMode,
                 shapeMask = imageLayer.shapeMask,
-                frames = imageLayer.frames
+                frames = imageLayer.frames,
+                glass = imageLayer.glass
             )
         }
         val layeredBuilder = LayeredCompositionBuilder(

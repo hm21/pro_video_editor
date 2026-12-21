@@ -644,6 +644,7 @@ class VideoRenderData {
                 'frames': await Future.wait(
                   layer.frames.map((frame) => frame.toChannelMap()),
                 ),
+                'glass': layer.glass?.toMap(),
               },
             ),
           );

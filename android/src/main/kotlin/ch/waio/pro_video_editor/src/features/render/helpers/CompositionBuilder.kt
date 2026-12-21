@@ -104,7 +104,8 @@ class CompositionBuilder(
                     audioVisualizer = imageLayer.audioVisualizer,
                     blendMode = imageLayer.blendMode,
                     shapeMask = imageLayer.shapeMask,
-                    frames = imageLayer.frames
+                    frames = imageLayer.frames,
+                    glass = imageLayer.glass
                 )
             })
             .setEnableAudio(config.enableAudio)

@@ -72,7 +72,7 @@ internal object LayerReferenceFrame {
 /**
  * This layer with every pixel value multiplied by [scale]: its offset, its
  * explicit size, its natural size when it has none, a slide animation's start
- * point, a keyframe's corner and a censor's strength.
+ * point, a keyframe's corner, a censor's strength and the optics of glass.
  *
  * A stretched layer (no offset) fills whatever frame it lands on, so only its
  * decode size changes. Rotation, timing and the slide edges are relative and
@@ -89,6 +89,7 @@ internal fun VideoSequenceBuilder.ImageLayerConfig.scaledToClipFrame(
         height = height?.times(scale),
         naturalSizeScale = naturalSizeScale * scale,
         censor = censor?.scaled(scale),
+        glass = glass?.scaled(scale),
         keyframes = keyframes.map { it.copy(x = it.x * scale, y = it.y * scale) },
         animations = animations.map { animation ->
             if (animation.slideFromX == null && animation.slideFromY == null) {

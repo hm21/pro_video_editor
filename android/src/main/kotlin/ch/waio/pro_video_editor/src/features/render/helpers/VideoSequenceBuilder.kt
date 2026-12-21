@@ -26,6 +26,7 @@ import ch.waio.pro_video_editor.src.features.render.models.ImageLayerFrameConfig
 import ch.waio.pro_video_editor.src.features.render.models.KeyframeConfig
 import ch.waio.pro_video_editor.src.features.render.models.LayerAudioVisualizerConfig
 import ch.waio.pro_video_editor.src.features.render.models.LayerCensorConfig
+import ch.waio.pro_video_editor.src.features.render.models.LayerGlassConfig
 import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskConfig
 import ch.waio.pro_video_editor.src.features.render.models.VideoClip
 import ch.waio.pro_video_editor.src.features.render.models.changesSpeed
@@ -155,7 +156,12 @@ class VideoSequenceBuilder(
          * duration, the way an animated GIF's frames are; empty draws [image].
          * A censor or an audio visualizer layer ignores them.
          */
-        val frames: List<ImageLayerFrameConfig> = emptyList()
+        val frames: List<ImageLayerFrameConfig> = emptyList(),
+        /**
+         * Bends the picture beneath the layer through glass instead of drawing
+         * [image], which is then a map of the glass; see [LayerGlassEffect].
+         */
+        val glass: LayerGlassConfig? = null
     )
 
     /**

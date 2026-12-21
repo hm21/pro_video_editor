@@ -3,14 +3,15 @@ import Foundation
 import ImageIO
 
 /// Whether `layer` is a still image that looks the same on every frame it
-/// shows: no animation, keyframe, censor, audio visualizer, shape mask or
-/// frame sequence, and not an animated image.
+/// shows: no animation, keyframe, censor, glass, audio visualizer, shape mask
+/// or frame sequence, and not an animated image.
 ///
 /// A blended layer is drawn on its own as well: it combines with the picture
 /// beneath it, which an image of static layers drawn over transparency does
 /// not hold.
 func isStaticImageLayer(_ layer: ImageLayerConfig) -> Bool {
-  guard layer.audioVisualizer == nil, layer.censor == nil, layer.blendMode == .normal,
+  guard layer.audioVisualizer == nil, layer.censor == nil, layer.glass == nil,
+    layer.blendMode == .normal,
     layer.animations.isEmpty, layer.keyframes.isEmpty, layer.shapeMask == nil,
     layer.frames.isEmpty, let source = layer.image.imageSource
   else { return false }
