@@ -15,6 +15,7 @@ import 'layer_animation_model.dart';
 import 'layer_audio_visualizer_model.dart';
 import 'layer_blend_mode_model.dart';
 import 'layer_censor_model.dart';
+import 'layer_glass_model.dart';
 import 'layer_shape_mask_model.dart';
 import 'timeline_keyframe_model.dart';
 
@@ -41,6 +42,7 @@ class ImageLayer with TimeRangeMixin {
     this.blendMode = LayerBlendMode.normal,
     this.shapeMask,
     this.frames = const [],
+    this.glass,
   }) : assert(
          startTime == null || endTime == null || startTime < endTime,
          'startTime must be before endTime',
@@ -80,6 +82,14 @@ class ImageLayer with TimeRangeMixin {
          frames.length == 0 || (censor == null && audioVisualizer == null),
          'A frame sequence is drawn, so it is not for a censor or an audio '
          'visualizer layer',
+       ),
+       assert(
+         glass == null ||
+             (censor == null &&
+                 audioVisualizer == null &&
+                 blendMode == LayerBlendMode.normal),
+         'A glass layer bends the picture beneath it and draws nothing to '
+         'blend; it is neither a censor nor an audio visualizer',
        );
 
   /// Creates a layer that shows [frames] one after the other, each for its
@@ -101,6 +111,7 @@ class ImageLayer with TimeRangeMixin {
     List<KeyframeClockPoint> keyframeClock = const [],
     LayerBlendMode blendMode = LayerBlendMode.normal,
     LayerShapeMask? shapeMask,
+    LayerGlass? glass,
   }) : this(
          image: frames.first.image,
          frames: frames,
@@ -118,6 +129,7 @@ class ImageLayer with TimeRangeMixin {
          keyframeClock: keyframeClock,
          blendMode: blendMode,
          shapeMask: shapeMask,
+         glass: glass,
        );
 
   /// Creates a layer that draws [visualizer] instead of an image; see
@@ -327,7 +339,8 @@ class ImageLayer with TimeRangeMixin {
   /// transparency, a fade animation and its keyframes' opacity — fades
   /// between that picture and the blended color.
   ///
-  /// A [censor] layer draws nothing and keeps [LayerBlendMode.normal].
+  /// A [censor] or [glass] layer draws nothing and keeps
+  /// [LayerBlendMode.normal].
   ///
   /// **Default**: [LayerBlendMode.normal], which draws the image over the
   /// picture.
@@ -374,6 +387,20 @@ class ImageLayer with TimeRangeMixin {
   /// pipeline.
   final List<ImageLayerFrame> frames;
 
+  /// Bends the picture beneath the layer through glass instead of drawing
+  /// [image], which is then a map of where the glass is and how thick. See
+  /// [LayerGlass].
+  ///
+  /// The glass takes its place, size, [rotation], time range, [animations],
+  /// [keyframes], [shapeMask] and [frames] from the layer exactly as [image]
+  /// would be drawn, and fades in and out with it.
+  ///
+  /// **Default**: `null`, which draws [image].
+  ///
+  /// **Note:** Ignored on Web, Windows and Linux, which have no render
+  /// pipeline.
+  final LayerGlass? glass;
+
   ImageLayer copyWith({
     EditorLayerImage? image,
     Duration? startTime,
@@ -393,6 +420,7 @@ class ImageLayer with TimeRangeMixin {
     LayerBlendMode? blendMode,
     LayerShapeMask? shapeMask,
     List<ImageLayerFrame>? frames,
+    LayerGlass? glass,
   }) {
     return ImageLayer(
       image: image ?? this.image,
@@ -413,6 +441,7 @@ class ImageLayer with TimeRangeMixin {
       blendMode: blendMode ?? this.blendMode,
       shapeMask: shapeMask ?? this.shapeMask,
       frames: frames ?? this.frames,
+      glass: glass ?? this.glass,
     );
   }
 
@@ -438,6 +467,7 @@ class ImageLayer with TimeRangeMixin {
       'blendMode': blendMode.name,
       'shapeMask': shapeMask?.toMap(),
       'frames': frames.map((f) => f.toMap()).toList(),
+      'glass': glass?.toMap(),
     };
   }
 
@@ -510,6 +540,9 @@ class ImageLayer with TimeRangeMixin {
               )
               .toList() ??
           const [],
+      glass: map['glass'] is Map
+          ? LayerGlass.fromMap(Map<String, dynamic>.from(map['glass'] as Map))
+          : null,
     );
   }
 
@@ -538,7 +571,8 @@ class ImageLayer with TimeRangeMixin {
         'audioVisualizer: $audioVisualizer, '
         'blendMode: $blendMode, '
         'shapeMask: $shapeMask, '
-        'frames: $frames'
+        'frames: $frames, '
+        'glass: $glass'
         ')';
   }
 
@@ -563,7 +597,8 @@ class ImageLayer with TimeRangeMixin {
         other.audioVisualizer == audioVisualizer &&
         other.blendMode == blendMode &&
         other.shapeMask == shapeMask &&
-        listEquals(other.frames, frames);
+        listEquals(other.frames, frames) &&
+        other.glass == glass;
   }
 
   @override
@@ -585,7 +620,8 @@ class ImageLayer with TimeRangeMixin {
         audioVisualizer.hashCode ^
         blendMode.hashCode ^
         shapeMask.hashCode ^
-        Object.hashAll(frames);
+        Object.hashAll(frames) ^
+        glass.hashCode;
   }
 }
 

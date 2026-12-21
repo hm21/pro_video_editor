@@ -734,6 +734,8 @@ data class KeyframeConfig(
  *   the image's own box before the layer is placed (null = the whole image)
  * @property frames Images shown one after the other instead of [image], like
  *   the frames of an animated GIF (empty = draw [image])
+ * @property glass Bends the picture beneath the layer through glass instead of
+ *   drawing [image], which is then a map of the glass (null = draw the image)
  */
 data class ImageLayer(
     val image: EncodedImage,
@@ -756,7 +758,8 @@ data class ImageLayer(
     val audioVisualizer: LayerAudioVisualizerConfig? = null,
     val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
     val shapeMask: ShapeMaskConfig? = null,
-    val frames: List<ImageLayerFrameConfig> = emptyList()
+    val frames: List<ImageLayerFrameConfig> = emptyList(),
+    val glass: LayerGlassConfig? = null
 )
 
 /**
@@ -930,7 +933,8 @@ data class RenderConfig(
                         ),
                         LayerBlendMode.from(layerMap["blendMode"]),
                         ShapeMaskConfig.from(layerMap["shapeMask"]),
-                        ImageLayerFrameConfig.listFrom(layerMap["frames"])
+                        ImageLayerFrameConfig.listFrom(layerMap["frames"]),
+                        LayerGlassConfig.fromMap(layerMap["glass"] as? Map<*, *>)
                     )
                 }
             } ?: emptyList()

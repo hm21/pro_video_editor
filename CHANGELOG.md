@@ -1,3 +1,6 @@
+## 2.63.0
+- **FEAT**(android, iOS, macOS): `ImageLayer.glass` turns an image layer into glass that bends the picture beneath it, such as a text whose letters are cut from glass. The layer's image is a map of where the glass is and how thick; `LayerGlass` sets how far it bends the picture, how wide its rounded edge is, how much it blurs what lies behind it and how far the colors part. The glass moves, turns, scales and fades with the layer's animations and keyframes, plays a sequence of maps and works with a shape mask.
+
 ## 2.62.0
 - **FEAT**(android, iOS, macOS): `VideoRenderData.maxLoudness` turns an export louder than it down to it, measured as integrated loudness in LUFS (ITU-R BS.1770). A quieter export keeps its level; nothing is turned up. The gain comes after the limiter on boosted audio, so it cannot clip. iOS and macOS read the mix once before encoding and lower it while encoding; an unchanged clip that is too loud is encoded instead of copied. Android measures the encoded audio and, only when it is too loud, encodes the audio a second time at the lower level and copies the video; its progress leaves the last 15 % to that. Measuring a 6-second mix took about 0.2 s on the Android emulator and on macOS, and turning it down another 0.4 s on Android.
 

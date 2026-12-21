@@ -9,6 +9,7 @@ import 'package:pro_video_editor/core/models/image/keyframe_clock_point_model.da
 import 'package:pro_video_editor/core/models/image/layer_audio_visualizer_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_blend_mode_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_censor_model.dart';
+import 'package:pro_video_editor/core/models/image/layer_glass_model.dart';
 import 'package:pro_video_editor/core/models/image/timeline_keyframe_model.dart';
 
 void main() {
@@ -224,6 +225,57 @@ void main() {
         expect(restored.startTime, const Duration(seconds: 3));
         expect(restored.offset, const Offset(50.5, 75.0));
         expect(restored.size, const Size(200.0, 100.0));
+      });
+    });
+
+    group('glass', () {
+      const glass = LayerGlass(refraction: -12, bevel: 4);
+
+      test('is null by default', () {
+        final layer = ImageLayer(image: image);
+
+        expect(layer.glass, isNull);
+        expect(ImageLayer.fromMap(layer.toMap()).glass, isNull);
+      });
+
+      test('survives toMap / fromMap and copyWith', () {
+        final layer = ImageLayer(image: image, glass: glass);
+
+        expect(ImageLayer.fromMap(layer.toMap()).glass, glass);
+        expect(layer.copyWith(loop: false).glass, glass);
+        expect(ImageLayer(image: image).copyWith(glass: glass), layer);
+        expect(layer, isNot(ImageLayer(image: image)));
+      });
+
+      test('plays a sequence of maps', () {
+        final layer = ImageLayer.sequence(
+          frames: [
+            ImageLayerFrame(image: image, duration: const Duration(seconds: 1)),
+          ],
+          glass: glass,
+        );
+
+        expect(layer.glass, glass);
+        expect(layer.frames, hasLength(1));
+      });
+
+      test('is not combined with a censor or a blend mode', () {
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            censor: const LayerCensor.blur(),
+          ),
+          throwsAssertionError,
+        );
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            blendMode: LayerBlendMode.screen,
+          ),
+          throwsAssertionError,
+        );
       });
     });
 

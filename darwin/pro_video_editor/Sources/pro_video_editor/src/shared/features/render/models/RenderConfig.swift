@@ -166,6 +166,47 @@ public struct LayerCensorConfig: Sendable, Equatable {
   }
 }
 
+/// Turns an image layer into glass that bends the picture beneath it instead of
+/// drawing its image; see `LayerGlass` on the Dart side. Lengths are in pixels
+/// of the frame the layer is laid out in.
+public struct LayerGlassConfig: Sendable, Equatable {
+  /// How far away a straight edge shows the picture from: further inside the
+  /// glass when positive, beyond its edge when negative.
+  let refraction: Double
+  /// The standard deviation of the blur behind the map's green channel.
+  let bevel: Double
+  /// How far the picture behind the glass blurs.
+  let blur: Double
+  /// How far the colors part, as a share of `refraction`.
+  let dispersion: Double
+
+  /// This glass on a layer [scale] times as large.
+  func scaled(_ scale: Double) -> LayerGlassConfig {
+    LayerGlassConfig(
+      refraction: refraction * scale, bevel: bevel * scale, blur: blur * scale,
+      dispersion: dispersion)
+  }
+
+  /// Parses the `glass` entry of an image layer, or `nil` when the layer has
+  /// none and is drawn as an image.
+  ///
+  /// Any glass map yields glass, so a layer never shows its map instead;
+  /// without a usable refraction the glass leaves the picture as it is.
+  static func fromArguments(_ args: [String: Any]?) -> LayerGlassConfig? {
+    guard let args = args else { return nil }
+    func number(_ key: String) -> Double {
+      let value = (args[key] as? NSNumber)?.doubleValue ?? 0
+      return value.isFinite ? value : 0
+    }
+    let bevel = number("bevel")
+    return LayerGlassConfig(
+      refraction: number("refraction"),
+      bevel: bevel > 0 ? bevel : 1,
+      blur: max(0, number("blur")),
+      dispersion: min(max(0, number("dispersion")), 1))
+  }
+}
+
 /// Draws bars or a wave that move with the sound in an image layer's box
 /// instead of its image; see `LayerAudioVisualizer` on the Dart side.
 public struct LayerAudioVisualizerConfig: Sendable, Equatable {
@@ -350,6 +391,10 @@ public struct ImageLayerConfig: Sendable {
   /// duration, the way an animated GIF's frames are; empty draws `image`. A
   /// censor or an audio visualizer layer ignores them.
   var frames: [ImageLayerFrameConfig] = []
+  /// Bends the picture beneath the layer through glass instead of drawing
+  /// `image`, which is then a map of the glass; see `applyLayerGlass`. `nil`
+  /// draws the image.
+  var glass: LayerGlassConfig? = nil
 
   static func fromArguments(_ args: [String: Any]?) -> ImageLayerConfig? {
     guard let args = args,
@@ -392,7 +437,8 @@ public struct ImageLayerConfig: Sendable {
         args["audioVisualizer"] as? [String: Any]),
       blendMode: LayerBlendMode.from(args["blendMode"]),
       shapeMask: ShapeMaskConfig.from(args["shapeMask"]),
-      frames: ImageLayerFrameConfig.list(from: args["frames"])
+      frames: ImageLayerFrameConfig.list(from: args["frames"]),
+      glass: LayerGlassConfig.fromArguments(args["glass"] as? [String: Any])
     )
   }
 }

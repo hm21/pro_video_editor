@@ -51,6 +51,9 @@ struct ImageLayer {
   /// A shape the frames show through, drawn in their own box for each frame
   /// at its time on `keyframeClock`.
   var shapeMask: ShapeMaskRenderer? = nil
+  /// Bends the picture beneath the layer through `frames`, a map of the glass,
+  /// instead of drawing them.
+  var glass: LayerGlassConfig? = nil
 
   /// The frame to display at composition time [currentTimeUs].
   ///
@@ -612,7 +615,8 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       keyframeClock: layer.keyframeClock,
       blendMode: layer.blendMode,
       // A censor area has no image to shape.
-      shapeMask: layer.censor == nil ? layer.shapeMask.map(ShapeMaskRenderer.init) : nil
+      shapeMask: layer.censor == nil ? layer.shapeMask.map(ShapeMaskRenderer.init) : nil,
+      glass: layer.censor == nil ? layer.glass : nil
     )
   }
 
@@ -672,7 +676,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
 
   /// Draws [layer] at [currentTimeUs] over [outputImage], laid out in
   /// [imageRect]; a censor layer instead hides the part of [outputImage] it
-  /// covers.
+  /// covers, and a glass layer bends it.
   ///
   /// Internal rather than private so RunnerTests can compare static layers
   /// drawn as one image with the same layers drawn one by one.
@@ -751,6 +755,13 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       frameExtent: imageRect,
       keyframe: keyframe
     )
+    if let glass = layer.glass {
+      let scale = abs(animTransform.a * animTransform.d - animTransform.b * animTransform.c)
+      return applyLayerGlass(
+        glass, to: outputImage,
+        map: placedOverlay(rotated, opacity: opacity, transform: animTransform),
+        frame: imageRect, scale: Double(scale.squareRoot()))
+    }
     guard let censor = layer.censor else {
       return blendLayer(
         placedOverlay(rotated, opacity: opacity, transform: animTransform),

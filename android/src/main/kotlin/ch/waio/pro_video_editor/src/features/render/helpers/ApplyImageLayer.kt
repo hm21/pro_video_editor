@@ -164,8 +164,8 @@ fun applyTimedImageLayers(
 }
 
 /**
- * Adds the overlay of [layer] to [overlays], or the effect of a censor layer to
- * [videoEffects] after the overlays below it.
+ * Adds the overlay of [layer] to [overlays], or the effect of a censor or a glass
+ * layer to [videoEffects] after the overlays below it.
  */
 @UnstableApi
 private fun addImageLayer(
@@ -264,8 +264,10 @@ private fun addImageLayer(
         }
 
         val bitmapOverlay: BitmapOverlay
+        val restScale: Pair<Float, Float>
         if (animatedFrames != null) {
             val first = animatedFrames.first
+            restScale = first.rasterScaleX to first.rasterScaleY
             bitmapOverlay = AnimatedBitmapOverlay(
                 frames = animatedFrames.frames,
                 frameDurationsUs = animatedFrames.durationsUs,
@@ -330,6 +332,7 @@ private fun addImageLayer(
             val prepared = prepareOverlay(
                 layerBitmap, layer, videoWidth, videoHeight, rasterScale, rasterBudget
             )
+            restScale = prepared.rasterScaleX to prepared.rasterScaleY
 
             bitmapOverlay = if (isAnimated) {
                 Log.d(
@@ -365,6 +368,22 @@ private fun addImageLayer(
                     prepared.bitmap, prepared.overlaySettings
                 )
             }
+        }
+
+        val glass = layer.glass.takeIf { layer.censor == null }
+        if (glass != null) {
+            Log.d(RENDER_TAG, "Layer: glass (refraction ${glass.refraction}, bevel ${glass.bevel})")
+            // An empty window bends nothing, and TimestampWrapper rejects it.
+            if (isEmptyTimeRange(startTimeUs, endTimeUs)) return
+            // It bends what the layers below it drew, so those are added first.
+            overlays.flush()
+            addTimedOverlayEffect(
+                videoEffects,
+                LayerGlassEffect(bitmapOverlay, glass, restScale.first, restScale.second),
+                startTimeUs,
+                endTimeUs,
+            )
+            return
         }
 
         // A censor layer hides the frame composed so far where the overlay
@@ -591,8 +610,8 @@ private fun prepareFrameSequence(
 
 /**
  * Whether [layer] is a still image that looks the same on every frame it shows:
- * no animation, keyframe, censor, audio visualizer or frame sequence, and not a
- * GIF, which may animate.
+ * no animation, keyframe, censor, glass, audio visualizer or frame sequence, and
+ * not a GIF, which may animate.
  *
  * A blended layer is drawn on its own as well: it combines with the frame
  * beneath it, which an image of static layers drawn over transparency does not
@@ -602,6 +621,7 @@ internal fun isStaticImageLayer(layer: VideoSequenceBuilder.ImageLayerConfig): B
     val image = layer.image ?: return false
     if (layer.frames.isNotEmpty()) return false
     if (layer.audioVisualizer != null || layer.censor != null) return false
+    if (layer.glass != null) return false
     if (layer.blendMode != LayerBlendMode.NORMAL) return false
     if (layer.animations.isNotEmpty() || layer.keyframes.isNotEmpty()) return false
     // A shape mask is drawn frame by frame, in the layer's own box.

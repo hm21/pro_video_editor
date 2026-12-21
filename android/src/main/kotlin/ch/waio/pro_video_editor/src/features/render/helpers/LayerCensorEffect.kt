@@ -87,14 +87,7 @@ internal class LayerCensorEffect(
                 val maskTexId = mask.getTextureId(presentationTimeUs)
                 val maskSize = mask.getTextureSize(presentationTimeUs)
                 val placement = CensorMaskPlacement.of(
-                    settings.backgroundAnchor(),
-                    settings.overlayAnchor(),
-                    settings.scaleXY(),
-                    maskWidth = maskSize.width,
-                    maskHeight = maskSize.height,
-                    frameWidth = width,
-                    frameHeight = height,
-                    rotationDegrees = settings.rotationDegrees,
+                    settings, maskSize, frameWidth = width, frameHeight = height,
                 )
                 // Nothing is hidden while the layer is faded out, scaled down
                 // to nothing (a scale animation from 0) or wholly off the
@@ -175,14 +168,6 @@ internal class LayerCensorEffect(
     }
 
     private companion object {
-        private fun OverlaySettings.backgroundAnchor(): FloatArray =
-            floatArrayOf(backgroundFrameAnchor.first, backgroundFrameAnchor.second)
-
-        private fun OverlaySettings.overlayAnchor(): FloatArray =
-            floatArrayOf(overlayFrameAnchor.first, overlayFrameAnchor.second)
-
-        private fun OverlaySettings.scaleXY(): FloatArray = floatArrayOf(scale.first, scale.second)
-
         // The mask's alpha at a pixel center, in GL's bottom-up pixel space.
         // [CensorMaskPlacement] maps the frame onto the overlay quad's [-1, 1]
         // coordinates: v = (P - origin) / extent, with P the pixel center in
@@ -377,6 +362,26 @@ internal data class CensorMaskPlacement(
             rotation.hashCode()) * 31 + aspect.hashCode()
 
     companion object {
+        /** Where an overlay of [maskSize] placed by [settings] lies in the frame. */
+        @UnstableApi
+        fun of(
+            settings: OverlaySettings,
+            maskSize: Size,
+            frameWidth: Int,
+            frameHeight: Int,
+        ): CensorMaskPlacement = of(
+            floatArrayOf(
+                settings.backgroundFrameAnchor.first, settings.backgroundFrameAnchor.second
+            ),
+            floatArrayOf(settings.overlayFrameAnchor.first, settings.overlayFrameAnchor.second),
+            floatArrayOf(settings.scale.first, settings.scale.second),
+            maskWidth = maskSize.width,
+            maskHeight = maskSize.height,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            rotationDegrees = settings.rotationDegrees,
+        )
+
         fun of(
             backgroundAnchor: FloatArray,
             overlayAnchor: FloatArray,

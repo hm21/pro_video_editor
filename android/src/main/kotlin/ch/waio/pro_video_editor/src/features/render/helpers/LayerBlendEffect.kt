@@ -2,7 +2,6 @@ package ch.waio.pro_video_editor.src.features.render.helpers
 
 import android.content.Context
 import android.opengl.GLES20
-import androidx.media3.common.OverlaySettings
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.Size
@@ -67,14 +66,7 @@ internal class LayerBlendEffect(
                 val layerTexId = layer.getTextureId(presentationTimeUs)
                 val layerSize = layer.getTextureSize(presentationTimeUs)
                 val placement = CensorMaskPlacement.of(
-                    settings.backgroundAnchor(),
-                    settings.overlayAnchor(),
-                    settings.scaleXY(),
-                    maskWidth = layerSize.width,
-                    maskHeight = layerSize.height,
-                    frameWidth = width,
-                    frameHeight = height,
-                    rotationDegrees = settings.rotationDegrees,
+                    settings, layerSize, frameWidth = width, frameHeight = height,
                 )
                 // Nothing is drawn while the layer is faded out, scaled down to
                 // nothing or wholly off the frame; the shader then copies the
@@ -120,14 +112,6 @@ internal class LayerBlendEffect(
     }
 
     private companion object {
-        private fun OverlaySettings.backgroundAnchor(): FloatArray =
-            floatArrayOf(backgroundFrameAnchor.first, backgroundFrameAnchor.second)
-
-        private fun OverlaySettings.overlayAnchor(): FloatArray =
-            floatArrayOf(overlayFrameAnchor.first, overlayFrameAnchor.second)
-
-        private fun OverlaySettings.scaleXY(): FloatArray = floatArrayOf(scale.first, scale.second)
-
         // The layer's color and alpha at a pixel center, in GL's bottom-up
         // pixel space, mapped onto the overlay quad as the censor mask is
         // (see LayerCensorEffect): v = (P - origin) / extent, turned back by
