@@ -28,6 +28,7 @@ class CompositionBuilder(
 
     private var videoEffects: List<Effect> = emptyList()
     private var audioEffects: List<AudioProcessor> = emptyList()
+    private var hdrMode: Int = Composition.HDR_MODE_KEEP_HDR
 
     /**
      * Temporary files (e.g. pre-rendered audio WAVs) created while building
@@ -49,6 +50,14 @@ class CompositionBuilder(
      */
     fun setAudioEffects(effects: List<AudioProcessor>): CompositionBuilder {
         this.audioEffects = effects
+        return this
+    }
+
+    /**
+     * Sets how an HDR source is treated; see [HdrToneMapping.hdrMode].
+     */
+    fun setHdrMode(mode: Int): CompositionBuilder {
+        this.hdrMode = mode
         return this
     }
 
@@ -175,7 +184,7 @@ class CompositionBuilder(
 
         // Build final composition
         val composition = Composition.Builder(sequences)
-            .setHdrMode(HdrToneMapping.hdrMode(config.toneMapHdrToSdr))
+            .setHdrMode(hdrMode)
             .build()
         Log.d(RENDER_TAG, "Composition created successfully with ${sequences.size} sequences")
 

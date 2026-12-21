@@ -74,9 +74,13 @@ class VideoTranscoder(private val context: Context) {
      * The transcoded file is saved to the app's cache directory.
      * 
      * @param inputPath Path to the input video
+     * @param hdrMode The [Composition.HdrMode] that converts the video to SDR
      * @return TranscodeResult indicating success, not-needed, or error
      */
-    fun transcodeToH264Sync(inputPath: String): TranscodeResult {
+    fun transcodeToH264Sync(
+        inputPath: String,
+        hdrMode: Int = Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL,
+    ): TranscodeResult {
         // Check if transcoding is needed
         if (!needsTranscoding(inputPath)) {
             Log.d(RENDER_TAG, "No transcoding needed for: $inputPath")
@@ -138,8 +142,6 @@ class VideoTranscoder(private val context: Context) {
                     .contentUri(inputPath)
                     .build()
 
-                // Use HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL to convert HDR to SDR
-                // This forces 8-bit output which then allows H.264 encoding
                 val editedMediaItem = EditedMediaItem.Builder(mediaItem)
                     .setRemoveAudio(false)
                     .setRemoveVideo(false)
@@ -149,7 +151,7 @@ class VideoTranscoder(private val context: Context) {
                 val sequence = EditedMediaItemSequence.Builder(editedMediaItem).build()
                 val composition = Composition.Builder(sequence)
                     // Force HDR to SDR conversion - this enables H.264 encoding
-                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                    .setHdrMode(hdrMode)
                     .build()
 
                 transformer.start(composition, outputFile.absolutePath)
@@ -195,13 +197,17 @@ class VideoTranscoder(private val context: Context) {
      * Transcodes multiple video clips if needed.
      * 
      * @param inputPaths List of input video paths
+     * @param hdrMode The [Composition.HdrMode] that converts a clip to SDR
      * @return Map of original path to transcoded path (or original if no transcoding needed)
      */
-    fun transcodeClipsIfNeeded(inputPaths: List<String>): Map<String, String> {
+    fun transcodeClipsIfNeeded(
+        inputPaths: List<String>,
+        hdrMode: Int = Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL,
+    ): Map<String, String> {
         val result = mutableMapOf<String, String>()
 
         for (inputPath in inputPaths) {
-            when (val transcodeResult = transcodeToH264Sync(inputPath)) {
+            when (val transcodeResult = transcodeToH264Sync(inputPath, hdrMode)) {
                 is TranscodeResult.Success -> {
                     result[inputPath] = transcodeResult.outputPath
                 }

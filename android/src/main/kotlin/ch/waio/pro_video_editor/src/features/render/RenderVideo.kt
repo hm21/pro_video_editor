@@ -20,7 +20,9 @@ import java.util.concurrent.atomic.AtomicReference
 import mapFormatToMimeType
 import ch.waio.pro_video_editor.src.features.render.helpers.BitrateCapPolicy
 import ch.waio.pro_video_editor.src.features.render.helpers.EncoderFailureClassifier
+import ch.waio.pro_video_editor.src.features.render.helpers.HdrToneMapping
 import ch.waio.pro_video_editor.src.features.render.helpers.LoudnessCeiling
+import ch.waio.pro_video_editor.src.features.render.helpers.RenderSourceFormats
 import ch.waio.pro_video_editor.src.features.render.helpers.ResilientVideoEncoderFactory
 import ch.waio.pro_video_editor.src.features.render.helpers.applyComposition
 import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
@@ -150,10 +152,16 @@ class RenderVideo(private val context: Context) {
      * 1. GPU effects are used with HEVC 10-bit HDR videos
      * 2. Multiple videos are being merged and at least one is HEVC 10-bit
      *    (mixing different codecs in a composition can cause frame processing errors)
+     * 3. SDR is asked for and a pre-render would read an HDR clip before the
+     *    export pass could tone-map it
      */
     private fun needsPreTranscoding(config: RenderConfig): Boolean {
         // Check for GPU effects
         if (hasGpuEffects(config)) {
+            return true
+        }
+
+        if (HdrToneMapping.needsPreTranscode(config)) {
             return true
         }
 
@@ -327,12 +335,14 @@ class RenderVideo(private val context: Context) {
                         // transcoded too. ChromaKeyEffect is an ES 2.0 SDR
                         // shader and hard-fails on an HDR input, so leaving the
                         // layered clips untouched here aborted the export.
-                        val inputPaths = (
-                            workingConfig.videoClips.map { it.inputPath } +
-                                (workingConfig.composition?.layers ?: emptyList())
-                                    .flatMap { layer -> layer.clips.map { it.inputPath } }
-                            ).distinct()
-                        val transcodeMap = videoTranscoder.transcodeClipsIfNeeded(inputPaths)
+                        val inputPaths = RenderSourceFormats.inputPaths(workingConfig)
+                        val transcodeMap = if (config.toneMapHdrToSdr) {
+                            videoTranscoder.transcodeClipsIfNeeded(
+                                inputPaths, HdrToneMapping.toneMappingMode()
+                            )
+                        } else {
+                            videoTranscoder.transcodeClipsIfNeeded(inputPaths)
+                        }
                         transcodedFiles = transcodeMap.values
                             .filter { it.contains("transcoded_") }
                         if (transcodedFiles.isNotEmpty()) {

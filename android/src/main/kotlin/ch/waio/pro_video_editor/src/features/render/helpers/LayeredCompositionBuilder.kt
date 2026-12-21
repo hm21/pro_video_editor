@@ -75,8 +75,8 @@ class LayeredCompositionBuilder(
      * Resolved per clip as `clip ?: layer ?: global`; never merged.
      */
     private val globalChromaKey: ChromaKeyConfig? = null,
-    /** Whether an HDR source is tone-mapped to SDR; see [HdrToneMapping]. */
-    private val toneMapHdrToSdr: Boolean = false
+    /** How an HDR source is treated; see [HdrToneMapping.hdrMode]. */
+    private val hdrMode: Int = Composition.HDR_MODE_KEEP_HDR
 ) {
     val mediaInfoExtractor = MediaInfoExtractor(context)
 
@@ -425,7 +425,7 @@ class LayeredCompositionBuilder(
 
         return Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), compositionEffects))
-            .setHdrMode(HdrToneMapping.hdrMode(toneMapHdrToSdr))
+            .setHdrMode(hdrMode)
             .build()
     }
 

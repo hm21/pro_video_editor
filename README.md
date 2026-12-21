@@ -1086,13 +1086,15 @@ stays HDR in an Android export. H.264 cannot carry HDR, so an `mp4` export of
 such a source comes out as 10-bit HEVC, which many browsers and older devices do
 not play. Set `toneMapHdrToSdr: true` on `VideoRenderData` to get 8-bit BT.709
 video in the codec of `outputFormat` instead. The conversion runs in the same
-pass as the trim, scale and effects, so only the exported range is decoded.
+pass as the trim and scale, so only the exported range is decoded. A render with
+several clips, a reversed clip, an overlap transition or an effect such as a
+color filter, blur or image layer converts the whole source file first.
 
 It uses OpenGL where the GPU supports `GL_EXT_YUV_target`, and otherwise asks
 the decoder to tone-map (Android 12 and later, on devices whose decoder can); a
-device with neither fails the render. An SDR source is left as it is. The option
-defaults to false; iOS and macOS ignore it, as an H.264 export of an HDR source
-is already SDR there.
+device with neither fails the render. An SDR source is left as it is, and still
+copied without encoding where nothing changes. The option defaults to false; iOS
+and macOS ignore it, as an H.264 export of an HDR source is already SDR there.
 
 ```dart
 VideoRenderData(

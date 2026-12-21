@@ -473,9 +473,17 @@ class VideoRenderData {
   /// **Android:** without it an HDR source stays HDR, and since H.264 cannot
   /// carry HDR, an [VideoOutputFormat.mp4] export of it comes out as 10-bit
   /// HEVC. With it the export tone-maps while it renders, in the same pass
-  /// as the trim, scale and effects: through OpenGL where the GPU supports
-  /// `GL_EXT_YUV_target`, otherwise through the decoder (Android 12 and
-  /// later, on devices whose decoder can). An SDR source is left as it is.
+  /// as the trim and scale, so only the exported range is decoded: through
+  /// OpenGL where the GPU supports `GL_EXT_YUV_target`, otherwise through the
+  /// decoder (Android 12 and later, on devices whose decoder can). A device
+  /// with neither fails the render.
+  ///
+  /// A render that converts its 10-bit HEVC sources beforehand anyway still
+  /// does so, in a pass of its own over the whole file: one with several
+  /// clips, a color filter, blur, chroma key, effect, image layer or layer
+  /// mask. So does one with a reversed clip or an overlap transition.
+  ///
+  /// An SDR source is left as it is, and still copied where nothing changes.
   ///
   /// **iOS, macOS:** ignored, an H.264 export of an HDR source is already
   /// SDR there.
