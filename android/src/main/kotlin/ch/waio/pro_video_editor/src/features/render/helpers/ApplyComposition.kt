@@ -40,6 +40,17 @@ fun applyComposition(
     videoEffects: List<Effect>,
     audioEffects: List<AudioProcessor>
 ): CompositionResult? {
+    // Read after any pre-transcode, so a clip it already made SDR counts as SDR.
+    val hdrMode = HdrToneMapping.hdrMode(
+        toneMapHdrToSdr = config.toneMapHdrToSdr,
+        mayHaveHdrSource = {
+            val mediaInfoExtractor = MediaInfoExtractor(context)
+            RenderSourceFormats.inputPaths(config).any {
+                HdrToneMapping.mayBeHdr(mediaInfoExtractor.getVideoFormatInfo(it))
+            }
+        },
+    )
+
     // Layered (multi-track) path: stack several video sequences on one canvas.
     config.composition?.let { composition ->
         // Global color filters / blur live in [videoEffects]; image overlays are
@@ -81,7 +92,8 @@ fun applyComposition(
             audioTracks = config.audioTracks,
             globalStartUs = config.startUs,
             globalEndUs = config.endUs,
-            globalChromaKey = config.chromaKey
+            globalChromaKey = config.chromaKey,
+            hdrMode = hdrMode
         )
         val built = deletingOnFailure(layeredBuilder.temporaryFiles) {
             layeredBuilder.build()
@@ -92,6 +104,7 @@ fun applyComposition(
     val builder = CompositionBuilder(context, config)
         .setVideoEffects(videoEffects)
         .setAudioEffects(audioEffects)
+        .setHdrMode(hdrMode)
     val composition = deletingOnFailure(builder.temporaryFiles) { builder.build() }
         ?: return null
     return CompositionResult(composition, builder.temporaryFiles.toList())

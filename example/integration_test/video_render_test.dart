@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -872,6 +873,108 @@ void main() {
         reason: 'HEVC trim duration incorrect',
       );
     });
+
+    // Android keeps an HDR source HDR, and as H.264 cannot carry HDR the mp4
+    // comes out as 10-bit HEVC. With toneMapHdrToSdr the same export is H.264,
+    // read here from the sample entry of the video track.
+    testWidgets('toneMapHdrToSdr exports H.264 instead of HEVC', (_) async {
+      final result = await ProVideoEditor.instance.renderVideo(
+        VideoRenderData(
+          videoSegments: [
+            VideoSegment(
+              video: hevcVideo,
+              startTime: Duration.zero,
+              endTime: const Duration(seconds: 2),
+            ),
+          ],
+          outputFormat: VideoOutputFormat.mp4,
+          toneMapHdrToSdr: true,
+        ),
+      );
+      final boxes = latin1.decode(result);
+
+      expect(boxes.contains('avc1'), isTrue, reason: 'the export is not H.264');
+      expect(
+        boxes.contains('hvc1') || boxes.contains('hev1'),
+        isFalse,
+        reason: 'the export is HEVC',
+      );
+    }, skip: !isAndroid);
+
+    // An H.264 clip with nothing to change is copied, not encoded again, and
+    // asking for SDR must not cost it that: there is no HDR to convert.
+    testWidgets('toneMapHdrToSdr still copies an SDR clip', (_) async {
+      final video = EditorVideo.asset('assets/tests/test_a.mp4');
+      Future<int> exportSize({required bool toneMap}) async {
+        final result = await ProVideoEditor.instance.renderVideo(
+          VideoRenderData(
+            videoSegments: [VideoSegment(video: video)],
+            outputFormat: VideoOutputFormat.mp4,
+            toneMapHdrToSdr: toneMap,
+          ),
+        );
+        return result.lengthInBytes;
+      }
+
+      final copied = await exportSize(toneMap: false);
+      expect(await exportSize(toneMap: true), copied);
+    }, skip: !isAndroid);
+
+    // The reverse and loop pre-renders read the clip before the export pass
+    // does. HDR values they passed on as SDR would be far brighter than the
+    // converted clip.
+    testWidgets('toneMapHdrToSdr converts reversed and looped clips', (
+      _,
+    ) async {
+      Future<double> brightness({
+        bool reverse = false,
+        ClipTransition? loop,
+      }) async {
+        final result = await ProVideoEditor.instance.renderVideo(
+          VideoRenderData(
+            videoSegments: [
+              VideoSegment(
+                video: hevcVideo,
+                startTime: Duration.zero,
+                endTime: const Duration(seconds: 2),
+                reverseVideo: reverse,
+                transition: loop,
+              ),
+            ],
+            enableAudio: false,
+            toneMapHdrToSdr: true,
+          ),
+        );
+        final frames = await ProVideoEditor.instance.getThumbnails(
+          ThumbnailConfigs(
+            video: EditorVideo.memory(result),
+            outputFormat: ThumbnailFormat.png,
+            timestamps: const [Duration(seconds: 1)],
+            outputSize: const ui.Size(160, 90),
+          ),
+        );
+        final codec = await ui.instantiateImageCodec(frames.single);
+        final image = (await codec.getNextFrame()).image;
+        final pixels = (await image.toByteData())!.buffer.asUint8List();
+        var green = 0;
+        for (var i = 1; i < pixels.length; i += 4) {
+          green += pixels[i];
+        }
+        return green / (pixels.length / 4);
+      }
+
+      final forward = await brightness();
+      expect(await brightness(reverse: true), closeTo(forward, 10));
+      expect(
+        await brightness(
+          loop: const ClipTransition(
+            type: ClipTransitionType.dissolve,
+            duration: Duration(milliseconds: 400),
+          ),
+        ),
+        closeTo(forward, 10),
+      );
+    }, skip: !isAndroid);
 
     // iOS/macOS pre-transcode only this window of the source. That export
     // ends its audio track ~40 ms before its video, which trimToCommonTrackEnd

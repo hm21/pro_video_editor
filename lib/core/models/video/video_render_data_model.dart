@@ -51,6 +51,7 @@ class VideoRenderData {
     this.constantFrameRate,
     this.maxLoudness,
     this.shouldOptimizeForNetworkUse = false,
+    this.toneMapHdrToSdr = false,
     this.imageBytesWithCropping = false,
   }) : id = id ?? uniqueTaskId(),
        assert(
@@ -166,6 +167,7 @@ class VideoRenderData {
     List<CustomVideoEffect> customEffects = const [],
     List<VideoAudioTrack> audioTracks = const [],
     bool shouldOptimizeForNetworkUse = false,
+    bool toneMapHdrToSdr = false,
     bool imageBytesWithCropping = false,
     String? id,
   }) {
@@ -195,6 +197,7 @@ class VideoRenderData {
       audioTracks: audioTracks,
       qualityConfig: qualityConfig,
       shouldOptimizeForNetworkUse: shouldOptimizeForNetworkUse,
+      toneMapHdrToSdr: toneMapHdrToSdr,
       imageBytesWithCropping: imageBytesWithCropping,
     );
   }
@@ -464,6 +467,30 @@ class VideoRenderData {
   /// more critical than streaming capability.
   final bool shouldOptimizeForNetworkUse;
 
+  /// Whether to convert an HDR source (HLG or PQ, usually 10-bit HEVC) to
+  /// SDR, so the export is 8-bit BT.709 in the codec of [outputFormat].
+  ///
+  /// **Android:** without it an HDR source stays HDR, and since H.264 cannot
+  /// carry HDR, an [VideoOutputFormat.mp4] export of it comes out as 10-bit
+  /// HEVC. With it the export tone-maps while it renders, in the same pass
+  /// as the trim and scale, so only the exported range is decoded: through
+  /// OpenGL where the GPU supports `GL_EXT_YUV_target`, otherwise through the
+  /// decoder (Android 12 and later, on devices whose decoder can). A device
+  /// with neither fails the render.
+  ///
+  /// A render that converts its 10-bit HEVC sources beforehand anyway still
+  /// does so, in a pass of its own over the whole file: one with several
+  /// clips, a color filter, blur, chroma key, effect, image layer or layer
+  /// mask. So does one with a reversed clip or an overlap transition.
+  ///
+  /// An SDR source is left as it is, and still copied where nothing changes.
+  ///
+  /// **iOS, macOS:** ignored, an H.264 export of an HDR source is already
+  /// SDR there.
+  ///
+  /// **Default**: `false`
+  final bool toneMapHdrToSdr;
+
   /// Whether to apply cropping to the image overlay along with the video.
   ///
   /// When `false` (default), the [imageLayers] overlays are scaled to match
@@ -682,6 +709,7 @@ class VideoRenderData {
       'startUs': startTime?.inMicroseconds,
       'endUs': endTime?.inMicroseconds,
       'shouldOptimizeForNetworkUse': shouldOptimizeForNetworkUse,
+      'toneMapHdrToSdr': toneMapHdrToSdr,
       'imageBytesWithCropping': imageBytesWithCropping,
     };
   }
@@ -711,6 +739,7 @@ class VideoRenderData {
     double? maxLoudness,
     bool? preserveSourceFrameTiming,
     bool? shouldOptimizeForNetworkUse,
+    bool? toneMapHdrToSdr,
     bool? imageBytesWithCropping,
   }) {
     return VideoRenderData(
@@ -739,6 +768,7 @@ class VideoRenderData {
           preserveSourceFrameTiming ?? this.preserveSourceFrameTiming,
       shouldOptimizeForNetworkUse:
           shouldOptimizeForNetworkUse ?? this.shouldOptimizeForNetworkUse,
+      toneMapHdrToSdr: toneMapHdrToSdr ?? this.toneMapHdrToSdr,
       imageBytesWithCropping:
           imageBytesWithCropping ?? this.imageBytesWithCropping,
     );
@@ -871,6 +901,7 @@ class VideoRenderData {
       'maxLoudness': maxLoudness,
       'preserveSourceFrameTiming': preserveSourceFrameTiming,
       'shouldOptimizeForNetworkUse': shouldOptimizeForNetworkUse,
+      'toneMapHdrToSdr': toneMapHdrToSdr,
       'imageBytesWithCropping': imageBytesWithCropping,
     };
   }
@@ -952,6 +983,7 @@ class VideoRenderData {
           : null,
       maxLoudness: tryParseDouble(map['maxLoudness']),
       shouldOptimizeForNetworkUse: map['shouldOptimizeForNetworkUse'] as bool,
+      toneMapHdrToSdr: map['toneMapHdrToSdr'] == true,
       imageBytesWithCropping: map['imageBytesWithCropping'] as bool,
     );
   }
@@ -986,6 +1018,7 @@ class VideoRenderData {
         'maxLoudness: $maxLoudness, '
         'preserveSourceFrameTiming: $preserveSourceFrameTiming, '
         'shouldOptimizeForNetworkUse: $shouldOptimizeForNetworkUse, '
+        'toneMapHdrToSdr: $toneMapHdrToSdr, '
         'imageBytesWithCropping: $imageBytesWithCropping)';
   }
 
@@ -1016,6 +1049,7 @@ class VideoRenderData {
         other.maxLoudness == maxLoudness &&
         other.preserveSourceFrameTiming == preserveSourceFrameTiming &&
         other.shouldOptimizeForNetworkUse == shouldOptimizeForNetworkUse &&
+        other.toneMapHdrToSdr == toneMapHdrToSdr &&
         other.imageBytesWithCropping == imageBytesWithCropping;
   }
 
@@ -1044,6 +1078,7 @@ class VideoRenderData {
         maxLoudness.hashCode ^
         preserveSourceFrameTiming.hashCode ^
         shouldOptimizeForNetworkUse.hashCode ^
+        toneMapHdrToSdr.hashCode ^
         imageBytesWithCropping.hashCode;
   }
 }

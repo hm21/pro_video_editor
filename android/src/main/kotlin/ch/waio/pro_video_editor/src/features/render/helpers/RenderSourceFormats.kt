@@ -28,14 +28,15 @@ object RenderSourceFormats {
         config: RenderConfig,
         mediaInfoExtractor: MediaInfoExtractor,
     ): List<Map<String, Any>> = describeDistinct(
-        (
-            config.videoClips.map { it.inputPath } +
-                (config.composition?.layers ?: emptyList())
-                    .flatMap { layer -> layer.clips.map { it.inputPath } }
-            )
-            .distinct()
-            .map { mediaInfoExtractor.getVideoFormatInfo(it) }
+        inputPaths(config).map { mediaInfoExtractor.getVideoFormatInfo(it) }
     )
+
+    /** Every source the clips, then the layers' clips, play, each once. */
+    fun inputPaths(config: RenderConfig): List<String> = (
+        config.videoClips.map { it.inputPath } +
+            (config.composition?.layers ?: emptyList())
+                .flatMap { layer -> layer.clips.map { it.inputPath } }
+        ).distinct()
 
     /**
      * [infos] described in order, a format a previous source already had left
