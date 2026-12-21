@@ -10,6 +10,7 @@ import ch.waio.pro_video_editor.src.features.render.models.LayerAnimationConfig
 import ch.waio.pro_video_editor.src.features.render.models.LayerAudioVisualizerConfig
 import ch.waio.pro_video_editor.src.features.render.models.LayerBlendMode
 import ch.waio.pro_video_editor.src.features.render.models.LayerCensorConfig
+import ch.waio.pro_video_editor.src.features.render.models.LayerGlassConfig
 import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskConfig
 import ch.waio.pro_video_editor.src.features.render.models.ShapeMaskShape
 import ch.waio.pro_video_editor.src.shared.media.EncodedImage
@@ -43,6 +44,7 @@ internal class StaticLayerRunTest {
         censor: LayerCensorConfig? = null,
         audioVisualizer: LayerAudioVisualizerConfig? = null,
         blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
+        glass: LayerGlassConfig? = null,
     ) = VideoSequenceBuilder.ImageLayerConfig(
         image = image,
         scaleX = null,
@@ -58,6 +60,7 @@ internal class StaticLayerRunTest {
         censor = censor,
         audioVisualizer = audioVisualizer,
         blendMode = blendMode,
+        glass = glass,
     )
 
     @Test
@@ -100,6 +103,15 @@ internal class StaticLayerRunTest {
         val censor = LayerCensorConfig(LayerCensorConfig.Type.BLUR, 10.0)
 
         assertEquals(1, staticLayerRunLength(listOf(layer(), layer(censor = censor)), 0))
+    }
+
+    @Test
+    fun aRunEndsAtAGlassLayer() {
+        // It bends the frame beneath it, and its image is a map, not a picture.
+        val glass = LayerGlassConfig(refraction = -10.0, bevel = 4.0, blur = 0.0, dispersion = 0.0)
+
+        assertEquals(1, staticLayerRunLength(listOf(layer(), layer(glass = glass)), 0))
+        assertEquals(0, staticLayerRunLength(listOf(layer(glass = glass), layer()), 0))
     }
 
     @Test

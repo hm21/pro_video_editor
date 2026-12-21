@@ -98,15 +98,16 @@ void main() {
   }
 
   Future<_Pixels> frameOf(
-    EditorVideo video, [
+    EditorVideo video, {
     Duration at = const Duration(milliseconds: 500),
-  ]) async {
+    Size size = canvas,
+  }) async {
     final frames = await pve.getThumbnails(
       ThumbnailConfigs(
         video: video,
         outputFormat: ThumbnailFormat.png,
         timestamps: [at],
-        outputSize: canvas,
+        outputSize: size,
         boxFit: ThumbnailBoxFit.cover,
       ),
     );
@@ -132,9 +133,11 @@ void main() {
     double turn = 0,
     double scale = 1,
     double opacity = 1,
+    bool mirrored = false,
+    Size size = canvas,
   }) {
     List<double> mapAt(Offset p) {
-      final d = p - box.center;
+      final d = (p - box.center).scale(mirrored ? -1 : 1, 1);
       final local =
           Offset(
                 d.dx * math.cos(turn) + d.dy * math.sin(turn),
@@ -154,8 +157,8 @@ void main() {
     var formula = 0.0;
     var untouched = 0.0;
     var count = 0;
-    for (var y = 4.5; y < canvas.height - 4; y += 5) {
-      for (var x = 4.5; x < canvas.width - 4; x += 5) {
+    for (var y = 4.5; y < size.height - 4; y += 5) {
+      for (var x = 4.5; x < size.width - 4; x += 5) {
         final p = Offset(x, y);
         final cover = mapAt(p)[0] / 255 * opacity;
         // The edge itself depends on how each platform rasters the map.
@@ -289,6 +292,145 @@ void main() {
       }
     });
 
+    testWidgets('gets no edge where a mask cuts it', (tester) async {
+      final frame = await frameOf(
+        await render(video, [
+          layer.copyWith(
+            glass: const LayerGlass(refraction: -12, bevel: 8),
+            shapeMask: const LayerShapeMask(
+              shape: LayerShapeMaskShape.rectangle,
+              center: Offset(0.25, 0.5),
+              size: Size(0.5, 1),
+            ),
+          ),
+        ]),
+      );
+
+      // The glass is flat around x = 320, where the mask ends.
+      for (var x = 300.5; x < 340; x++) {
+        final p = Offset(x, 180.5);
+        expect(frame.at(p)[1], closeTo(source.at(p)[1], 8), reason: '$p');
+      }
+    });
+
+    testWidgets('bends the right way when an animation mirrors it', (
+      tester,
+    ) async {
+      final recorder = PictureRecorder();
+      final corner = Path()
+        ..moveTo(40, 40)
+        ..lineTo(280, 40)
+        ..lineTo(40, 184)
+        ..close();
+      Canvas(recorder)
+        ..drawColor(const Color(0xFF000000), BlendMode.src)
+        ..drawPath(
+          corner,
+          Paint()
+            ..color = const Color(0xFFFF0000)
+            ..blendMode = BlendMode.plus,
+        )
+        ..drawPath(
+          corner,
+          Paint()
+            ..color = const Color(0xFF00FF00)
+            ..blendMode = BlendMode.plus
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, glass.bevel),
+        );
+      final image = await recorder.endRecording().toImage(320, 224);
+      // Half a turn in after half a second.
+      final frame = await frameOf(
+        await render(video, [
+          layer.copyWith(
+            image: EditorLayerImage.memory(await pngOf(image)),
+            animations: [
+              const LayerAnimation(
+                type: LayerAnimationType.flip,
+                phase: AnimationPhase.loop,
+                duration: Duration(seconds: 1),
+                turns: 1,
+              ),
+            ],
+          ),
+        ]),
+      );
+
+      final shape = await _Pixels.of(image);
+      expectGlass(compare(frame, source, shape, mirrored: true));
+    });
+
+    testWidgets('bends the picture a crop leaves', (tester) async {
+      const crop = Rect.fromLTWH(80, 40, 480, 280);
+      Future<_Pixels> cropped(List<ImageLayer> layers) async {
+        final bytes = await pve.renderVideo(
+          VideoRenderData(
+            videoSegments: [VideoSegment(video: video)],
+            imageLayers: layers,
+            transform: ExportTransform(
+              x: crop.left.toInt(),
+              y: crop.top.toInt(),
+              width: crop.width.toInt(),
+              height: crop.height.toInt(),
+            ),
+          ),
+        );
+        return frameOf(EditorVideo.memory(bytes), size: crop.size);
+      }
+
+      final frame = await cropped([layer]);
+      final plain = await cropped([]);
+      expectGlass(compare(frame, plain, map, size: crop.size));
+    });
+
+    testWidgets('leaves a blurred video as bright as it is', (tester) async {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xFFFFFF00), BlendMode.src);
+      final pane = ImageLayer(
+        image: EditorLayerImage.memory(
+          await pngOf(await recorder.endRecording().toImage(64, 36)),
+        ),
+        glass: const LayerGlass(refraction: 0, bevel: 4),
+      );
+      Future<_Pixels> blurred(List<ImageLayer> layers) async {
+        final bytes = await pve.renderVideo(
+          VideoRenderData(
+            videoSegments: [VideoSegment(video: video)],
+            imageLayers: layers,
+            blur: 8,
+          ),
+        );
+        return frameOf(EditorVideo.memory(bytes));
+      }
+
+      final frame = await blurred([pane]);
+      final plain = await blurred([]);
+      // The blur lets the picture fade towards the edges of the frame.
+      for (final x in [0.5, 4.5, 8.5, 16.5, 320.5, 631.5, 639.5]) {
+        final p = Offset(x, 180.5);
+        expect(frame.at(p)[1], closeTo(plain.at(p)[1], 8), reason: '$p');
+      }
+    });
+
+    testWidgets('survives optics far larger than the frame', (tester) async {
+      for (final optics in const [
+        LayerGlass(refraction: 1e6, bevel: 8, blur: 1e5),
+        LayerGlass(refraction: -24, bevel: 1e5),
+      ]) {
+        final frame = await frameOf(
+          await render(video, [layer.copyWith(glass: optics)]),
+        );
+
+        // Around the glass the picture stays, rather than turning black.
+        for (final p in const [Offset(20.5, 20.5), Offset(600.5, 300.5)]) {
+          expect(
+            frame.at(p)[1],
+            closeTo(source.at(p)[1], 8),
+            reason: '$optics at $p',
+          );
+        }
+      }
+    });
+
     testWidgets('plays a sequence of maps in its time range', (tester) async {
       final empty = PictureRecorder();
       Canvas(empty).drawColor(const Color(0xFF000000), BlendMode.src);
@@ -313,7 +455,10 @@ void main() {
       ]);
 
       expectGlass(compare(await frameOf(rendered), source, map));
-      final later = await frameOf(rendered, const Duration(milliseconds: 1400));
+      final later = await frameOf(
+        rendered,
+        at: const Duration(milliseconds: 1400),
+      );
       expect(compare(later, source, map).untouched, lessThan(3));
     });
 

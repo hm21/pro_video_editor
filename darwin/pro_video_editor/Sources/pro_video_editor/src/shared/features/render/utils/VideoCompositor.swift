@@ -728,7 +728,8 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     if let shapeMask = layer.shapeMask {
       let matte = shapeMask.matte(
         atKeyframeUs: layer.keyframeClock.keyframeTimeUs(currentTimeUs), size: img.extent.size)
-      img = applyLayerMatte(matte, to: img)
+      img =
+        layer.glass == nil ? applyLayerMatte(matte, to: img) : applyGlassMatte(matte, to: img)
     }
 
     let overlay: CIImage

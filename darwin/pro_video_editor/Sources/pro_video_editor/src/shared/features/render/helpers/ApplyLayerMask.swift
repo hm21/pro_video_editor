@@ -84,15 +84,22 @@ func decodeLayerMatte(_ source: EncodedImage, fittingWithin maxSize: CGSize) -> 
 /// `CIBlendWithAlphaMask` would express the same thing, but leaves a 1–2 px
 /// darker seam along the edge of the shape on these renderers.
 func applyLayerMatte(_ matte: CIImage, to image: CIImage) -> CIImage {
-  let frame = image.extent
+  guard let stretched = stretchMatte(matte, over: image.extent) else { return image }
+  return image.applyingFilter(
+    "CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: stretched]
+  ).cropped(to: image.extent)
+}
+
+/// [matte] stretched to fill [frame], or `nil` when either has no size.
+func stretchMatte(_ matte: CIImage, over frame: CGRect) -> CIImage? {
   let source = matte.extent
   guard !frame.isInfinite, frame.width > 0, frame.height > 0,
     !source.isInfinite, source.width > 0, source.height > 0
-  else { return image }
+  else { return nil }
 
   // Clamped before the stretch so the frame's outermost pixels sample the
   // matte's edge rather than the transparency beyond it.
-  let stretched = matte.clampedToExtent()
+  return matte.clampedToExtent()
     .transformed(
       by: CGAffineTransform(translationX: -source.minX, y: -source.minY)
         .concatenating(
@@ -100,8 +107,4 @@ func applyLayerMatte(_ matte: CIImage, to image: CIImage) -> CIImage {
         .concatenating(CGAffineTransform(translationX: frame.minX, y: frame.minY))
     )
     .cropped(to: frame)
-
-  return image.applyingFilter(
-    "CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: stretched]
-  ).cropped(to: frame)
 }

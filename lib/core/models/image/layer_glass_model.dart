@@ -26,6 +26,10 @@ import 'package:pro_video_editor/shared/utils/parser/double_parser.dart';
 /// [VideoRenderData.imageLayers]. Draw the light on the glass, its shadow and
 /// its tint with an ordinary image layer after it.
 ///
+/// Every glass layer is one more pass over the whole frame on Android. Glass
+/// that changes over time, such as a text that reveals its words, exports
+/// faster as one [ImageLayer.sequence] than as a layer for each of its steps.
+///
 /// ```dart
 /// ImageLayer(
 ///   image: EditorLayerImage.memory(glassMapPng),

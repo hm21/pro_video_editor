@@ -11,6 +11,9 @@ import 'package:pro_video_editor/core/models/image/layer_blend_mode_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_censor_model.dart';
 import 'package:pro_video_editor/core/models/image/layer_glass_model.dart';
 import 'package:pro_video_editor/core/models/image/timeline_keyframe_model.dart';
+import 'package:pro_video_editor/core/models/video/editor_video_model.dart';
+import 'package:pro_video_editor/core/models/video/video_render_data_model.dart';
+import 'package:pro_video_editor/core/models/video/video_segment_model.dart';
 
 void main() {
   group('ImageLayer', () {
@@ -276,6 +279,37 @@ void main() {
           ),
           throwsAssertionError,
         );
+        expect(
+          () => ImageLayer(
+            image: image,
+            glass: glass,
+            audioVisualizer: LayerAudioVisualizer(
+              style: AudioVisualizerStyle.bars,
+              bandCount: 8,
+              levels: Float32List(8),
+            ),
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      test('reaches the platform with a render', () async {
+        Future<Object?> sent(ImageLayer layer) async {
+          final map = await VideoRenderData(
+            videoSegments: [VideoSegment(video: EditorVideo.file('clip.mp4'))],
+            imageLayers: [layer],
+          ).toAsyncMap();
+          return (map['imageLayers'] as List<Map<String, dynamic>>)
+              .single['glass'];
+        }
+
+        expect(await sent(ImageLayer(image: image, glass: glass)), {
+          'refraction': -12.0,
+          'bevel': 4.0,
+          'blur': 0.0,
+          'dispersion': 0.0,
+        });
+        expect(await sent(ImageLayer(image: image)), isNull);
       });
     });
 

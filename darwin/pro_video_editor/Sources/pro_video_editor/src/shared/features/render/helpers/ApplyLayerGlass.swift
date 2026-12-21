@@ -23,14 +23,39 @@ func applyLayerGlass(
   do {
     let bent = try LayerGlassKernel.apply(
       withExtent: area,
-      // Repeats the frame's edge pixels beyond it, for glass at the edge.
-      inputs: [image.cropped(to: frame).clampedToExtent(), map],
-      arguments: [LayerGlassKernel.parametersKey: glass.scaled(scale).parameters])
+      // Over black, as the frame ends up: drawn over the picture below, a half
+      // transparent copy of it would brighten it.
+      inputs: [
+        image.cropped(to: frame).composited(over: CIImage(color: .black).cropped(to: frame)),
+        map,
+      ],
+      arguments: LayerGlassKernel.arguments(
+        for: glass.scaled(scale), frame: frame, map: map.extent))
     return bent.cropped(to: area).composited(over: image).cropped(to: image.extent)
   } catch {
     PluginLog.print("[\(Tags.render)] ❌ Glass layer failed: \(error)")
     return image
   }
+}
+
+/// Cuts the glass of [map] off with the alpha of [matte], stretched over it.
+///
+/// Only its cover goes. `applyLayerMatte` would take the thickness along, and
+/// the glass would bend the picture at the cut as it does at its own edge.
+func applyGlassMatte(_ matte: CIImage, to map: CIImage) -> CIImage {
+  guard let stretched = stretchMatte(matte, over: map.extent) else { return map }
+  let none = CIVector(x: 0, y: 0, z: 0, w: 0)
+  // The alpha of the matte as red, with full green, blue and alpha.
+  let cover = stretched.applyingFilter(
+    "CIColorMatrix",
+    parameters: [
+      "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+      "inputGVector": none, "inputBVector": none, "inputAVector": none,
+      "inputBiasVector": CIVector(x: 0, y: 1, z: 1, w: 1),
+    ])
+  return map.applyingFilter(
+    "CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: cover]
+  ).cropped(to: map.extent)
 }
 
 extension LayerGlassConfig {
@@ -45,12 +70,30 @@ extension LayerGlassConfig {
 /// Compiled from source at runtime, like `ChromaKeyKernel`, so the build needs
 /// no `.metal` file.
 final class LayerGlassKernel: CIImageProcessorKernel {
-  /// The `arguments` key under which the glass travels.
-  static let parametersKey = "parameters"
+  /// The `arguments` keys under which the glass and the rects of the two inputs
+  /// travel.
+  private static let parametersKey = "parameters"
+  private static let frameKey = "frame"
+  private static let mapKey = "map"
   private static let parameterCount = 4
+
+  /// The arguments for [glass], bending a picture that fills [frame] through a
+  /// map that fills [map].
+  static func arguments(for glass: LayerGlassConfig, frame: CGRect, map: CGRect) -> [String: Any]
+  {
+    [
+      parametersKey: glass.parameters,
+      frameKey: CIVector(cgRect: frame),
+      mapKey: CIVector(cgRect: map.integral),
+    ]
+  }
 
   /// The picture is read as far away as the glass bends and blurs it, the map
   /// as far as its slope is measured.
+  ///
+  /// Neither is read beyond itself, where the shader repeats the picture's
+  /// edge and finds no glass: strong glass would ask for a texture many times
+  /// the size of the frame.
   override class func roi(
     forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect
   ) -> CGRect {
@@ -58,11 +101,16 @@ final class LayerGlassKernel: CIImageProcessorKernel {
       parameters.count == parameterCount
     else { return outputRect }
     let p = parameters.map { $0.doubleValue }
-    // No slope of a blurred shape is steeper along an axis than a straight
-    // edge's, which bends by the refraction.
-    let reach = input == 0 ? abs(p[0]) * (1 + p[3]) + p[2] : max(1, p[1] * 0.35)
+    // A straight edge bends by the refraction. A step in the thickness, as of
+    // glass that touches the edge of its map, bends by 2.5066 / 0.7 of it.
+    let reach = input == 0 ? 3.6 * abs(p[0]) * (1 + p[3]) + p[2] : max(1, p[1] * 0.35)
     let margin = CGFloat(reach.rounded(.up) + 1)
-    return outputRect.insetBy(dx: -margin, dy: -margin)
+    let region = outputRect.insetBy(dx: -margin, dy: -margin)
+    guard let bounds = arguments?[input == 0 ? frameKey : mapKey] as? CIVector else {
+      return region
+    }
+    let inside = region.intersection(bounds.cgRectValue)
+    return inside.isNull ? outputRect : inside
   }
 
   // Half floats, as for the chroma key: filterable on every Apple GPU.
