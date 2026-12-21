@@ -1078,6 +1078,28 @@ reverse playback, speed changes, speed ramps and frame-rate caps fail the render
 when this mode is enabled.
 The option defaults to false and is ignored on other platforms.
 
+#### HDR sources to SDR
+
+An HDR source (HLG or PQ, usually 10-bit HEVC from a phone or an action camera)
+stays HDR in an Android export. H.264 cannot carry HDR, so an `mp4` export of
+such a source comes out as 10-bit HEVC, which many browsers and older devices do
+not play. Set `toneMapHdrToSdr: true` on `VideoRenderData` to get 8-bit BT.709
+video in the codec of `outputFormat` instead. The conversion runs in the same
+pass as the trim, scale and effects, so only the exported range is decoded.
+
+It uses OpenGL where the GPU supports `GL_EXT_YUV_target`, and otherwise asks
+the decoder to tone-map (Android 12 and later, on devices whose decoder can); a
+device with neither fails the render. An SDR source is left as it is. The option
+defaults to false; iOS and macOS ignore it, as an H.264 export of an HDR source
+is already SDR there.
+
+```dart
+VideoRenderData(
+  videoSegments: [VideoSegment(video: video)],
+  toneMapHdrToSdr: true,
+);
+```
+
 #### Editor Example
 The video editor requires the use of the [pro_image_editor](https://github.com/hm21/pro_image_editor). You can find the basic video editor example [here](https://github.com/hm21/pro_video_editor/blob/stable/example/lib/features/editor/pages/video_editor_basic_example_page.dart) and the "grounded" design example [here](https://github.com/hm21/pro_video_editor/blob/stable/example/lib/features/editor/pages/video_editor_grounded_example_page.dart).
 
