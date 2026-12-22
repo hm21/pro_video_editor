@@ -3,8 +3,9 @@ import CoreImage
 import Foundation
 
 /// The instruction `ClipTransitionRenderer` hands ``ClipTransitionCompositor``
-/// for a transition drawn by ``ClipTransitionEffects``: which track carries
-/// which clip, how to turn each upright, and the transition to draw.
+/// for a transition drawn by ``ClipTransitionEffects`` or by the app's own
+/// ``CustomClipTransitionRenderer``: which track carries which clip, how to
+/// turn each upright, and the transition to draw.
 ///
 /// Everything the compositor needs travels here rather than in shared state,
 /// so concurrent renders cannot see each other's transition.
@@ -24,6 +25,9 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
   let type: String
   let direction: String
   let curve: String
+  /// Draws the transition instead of ``ClipTransitionEffects``, when it is one
+  /// of the app's own.
+  let customRenderer: CustomClipTransitionRenderer?
   /// The composition's frame duration, so the last frame lands on progress 1
   /// as Android's last frame does.
   let frameDuration: CMTime
@@ -44,7 +48,8 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
     timeRange: CMTimeRange,
     outgoingTrackID: CMPersistentTrackID, incomingTrackID: CMPersistentTrackID,
     outgoingTransform: CGAffineTransform, incomingTransform: CGAffineTransform,
-    type: String, direction: String, curve: String, frameDuration: CMTime,
+    type: String, direction: String, curve: String,
+    customRenderer: CustomClipTransitionRenderer? = nil, frameDuration: CMTime,
     outgoingMotion: TransitionSideMotion? = nil, incomingMotion: TransitionSideMotion? = nil,
     outgoingBlend: TransitionSideBlend? = nil, incomingBlend: TransitionSideBlend? = nil
   ) {
@@ -56,6 +61,7 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
     self.type = type
     self.direction = direction
     self.curve = curve
+    self.customRenderer = customRenderer
     self.frameDuration = frameDuration
     self.outgoingMotion = outgoingMotion
     self.incomingMotion = incomingMotion
@@ -154,7 +160,8 @@ internal struct TransitionSideBlend: Sendable {
 }
 
 /// Draws one frame of a ``ClipTransitionInstruction``'s transition from the
-/// two source frames, with ``ClipTransitionEffects``.
+/// two source frames, with ``ClipTransitionEffects`` or the instruction's own
+/// renderer.
 ///
 /// Reads and writes BGRA through a context without color management, like
 /// `VideoCompositor`, so the transition clip's colors match the clips it sits
@@ -222,11 +229,26 @@ internal final class ClipTransitionCompositor: NSObject, AVVideoCompositing {
     let durationUs = Int64(
       (CMTimeGetSeconds(instruction.timeRange.duration) * 1_000_000).rounded())
 
-    let image = ClipTransitionEffects.compose(
-      type: instruction.type, direction: instruction.direction,
-      outgoing: outgoing, incoming: incoming, size: size,
-      progress: applyEasing(linear, curve: instruction.curve),
-      linearProgress: linear, durationUs: durationUs)
+    let progress = applyEasing(linear, curve: instruction.curve)
+    let image: CIImage
+    if let renderer = instruction.customRenderer {
+      let bounds = CGRect(origin: .zero, size: size)
+      let elapsed = blendTime.map { CMTimeGetSeconds($0) * 1_000_000 } ?? 0
+      image = renderer.render(
+        CustomClipTransitionFrame(
+          outgoing: outgoing, incoming: incoming, size: size,
+          progress: progress, linearProgress: linear,
+          timeUs: elapsed.isFinite ? Int64(elapsed.rounded()) : 0, durationUs: durationUs,
+          direction: CustomClipTransitionDirection(rawValue: instruction.direction) ?? .left)
+      )
+      .cropped(to: bounds)
+      .composited(over: CIImage(color: .black).cropped(to: bounds))
+    } else {
+      image = ClipTransitionEffects.compose(
+        type: instruction.type, direction: instruction.direction,
+        outgoing: outgoing, incoming: incoming, size: size,
+        progress: progress, linearProgress: linear, durationUs: durationUs)
+    }
     context.render(image, to: target)
     request.finish(withComposedVideoFrame: target)
   }

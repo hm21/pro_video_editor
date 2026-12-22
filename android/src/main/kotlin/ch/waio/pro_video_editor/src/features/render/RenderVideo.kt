@@ -2,6 +2,7 @@ package ch.waio.pro_video_editor.src.features.render
 
 import RENDER_TAG
 import android.content.Context
+import ch.waio.pro_video_editor.effects.CustomClipTransitions
 import ch.waio.pro_video_editor.effects.CustomVideoEffects
 import android.os.Handler
 import android.os.Looper
@@ -248,6 +249,19 @@ class RenderVideo(private val context: Context) {
             onError(
                 IllegalArgumentException(
                     "No custom video effect is registered under \"${it.id}\""
+                )
+            )
+            return RenderJobHandle {}
+        }
+
+        // A transition that cannot be rendered turns into a hard cut, which
+        // would hide a misspelled id.
+        config.videoClips.firstNotNullOfOrNull { clip ->
+            clip.transition?.custom?.takeUnless { CustomClipTransitions.isRegistered(it.id) }
+        }?.let {
+            onError(
+                IllegalArgumentException(
+                    "No custom clip transition is registered under \"${it.id}\""
                 )
             )
             return RenderJobHandle {}
@@ -731,6 +745,7 @@ class RenderVideo(private val context: Context) {
                 type = transition.type,
                 direction = transition.direction,
                 curve = transition.curve,
+                custom = transition.custom,
                 // A muted side still lets the other fade in or out.
                 includeAudio = enableAudio &&
                         ((current.volume ?: 1.0f) > 0f || (next.volume ?: 1.0f) > 0f),
@@ -881,6 +896,7 @@ class RenderVideo(private val context: Context) {
                     type = wrapTransition.type,
                     direction = wrapTransition.direction,
                     curve = wrapTransition.curve,
+                    custom = wrapTransition.custom,
                     includeAudio = enableAudio &&
                             ((last.volume ?: 1.0f) > 0f || (first.volume ?: 1.0f) > 0f),
                     outgoingVolume = last.volume,

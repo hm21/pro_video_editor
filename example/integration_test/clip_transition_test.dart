@@ -22,6 +22,11 @@ void main() {
   // estimate can shift the result by a few frames.
   const durationTolerance = 0.6; // seconds
 
+  // Without `custom`, which custom_clip_transition_test.dart covers.
+  final overlapTypes = ClipTransitionType.values.where(
+    (type) => type.isOverlap && type != ClipTransitionType.custom,
+  );
+
   /// Renders [model] and asserts a non-trivial, correctly-formatted result.
   Future<VideoMetadata> render(
     String description,
@@ -76,10 +81,6 @@ void main() {
   // Overlap transitions — blend the clips and shorten the output
   // ───────────────────────────────────────────────────────────
   group('Clip transitions — overlap (shorten timeline)', () {
-    final overlapTypes = ClipTransitionType.values.where(
-      (type) => type.isOverlap,
-    );
-
     for (final type in overlapTypes) {
       testWidgets(type.name, (_) async {
         final meta = await render(
@@ -576,7 +577,7 @@ void main() {
       }
 
       final dissolveSeconds = await secondsWith(ClipTransitionType.dissolve);
-      for (final type in ClipTransitionType.values.where((t) => t.isOverlap)) {
+      for (final type in overlapTypes) {
         expect(
           await secondsWith(type),
           closeTo(dissolveSeconds, 0.1),

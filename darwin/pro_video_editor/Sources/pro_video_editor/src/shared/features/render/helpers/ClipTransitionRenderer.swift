@@ -14,7 +14,9 @@ import Foundation
 /// - **push** → transform ramps on both layers,
 /// - **wipe** → crop-rectangle ramp on the incoming layer,
 /// - every type ``ClipTransitionEffects`` handles → ``ClipTransitionCompositor``,
-///   which draws each frame from both source frames with Core Image.
+///   which draws each frame from both source frames with Core Image,
+/// - **custom** → the same compositor, with the app's own renderer (see
+///   ``CustomClipTransitions``).
 ///
 /// The ramps are applied piecewise so the requested easing [curve] is honored.
 /// Audio is cross-faded along the same curve via an `AVMutableAudioMix`. The
@@ -74,6 +76,7 @@ internal enum ClipTransitionRenderer {
     type: String,
     direction: String,
     curve: String,
+    custom: CustomClipTransitionConfig? = nil,
     includeAudio: Bool,
     outputFormat: String,
     outgoingFrameRate: Float? = nil,
@@ -101,6 +104,7 @@ internal enum ClipTransitionRenderer {
       }
     }
     do {
+      let customRenderer = try custom?.makeRenderer()
       let outAsset = AVURLAsset(url: URL(fileURLWithPath: outgoingPath))
       let inAsset = AVURLAsset(url: URL(fileURLWithPath: incomingPath))
 
@@ -231,8 +235,8 @@ internal enum ClipTransitionRenderer {
         keyframes: outgoingKeyframes, sourceRange: outVideoRange, blendDuration: d)
       let incomingMotion = TransitionSideMotion(
         keyframes: incomingKeyframes, sourceRange: inVideoRange, blendDuration: d)
-      if ClipTransitionEffects.handles(type) || outgoingMotion != nil || incomingMotion != nil
-        || outgoingBlend != nil || incomingBlend != nil
+      if ClipTransitionEffects.handles(type) || customRenderer != nil || outgoingMotion != nil
+        || incomingMotion != nil || outgoingBlend != nil || incomingBlend != nil
       {
         // Zooms, turns, blurs and flashes need both frames at once, which
         // layer instructions cannot give; a compositor draws each frame.
@@ -243,7 +247,7 @@ internal enum ClipTransitionRenderer {
             outgoingTrackID: trackA.trackID, incomingTrackID: trackB.trackID,
             outgoingTransform: transformA, incomingTransform: transformB,
             type: type, direction: direction, curve: curve,
-            frameDuration: videoComposition.frameDuration,
+            customRenderer: customRenderer, frameDuration: videoComposition.frameDuration,
             outgoingMotion: outgoingMotion, incomingMotion: incomingMotion,
             outgoingBlend: outgoingBlend, incomingBlend: incomingBlend)
         ]

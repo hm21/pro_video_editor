@@ -10,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import androidx.media3.common.util.UnstableApi
+import ch.waio.pro_video_editor.src.features.render.models.CustomClipTransitionConfig
 import ch.waio.pro_video_editor.src.features.render.models.EqualizerConfig
 import ch.waio.pro_video_editor.src.features.render.models.KeyframeConfig
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
@@ -25,9 +26,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Pre-renders an **overlap** clip transition (dissolve, slide, push, wipe, or
- * one drawn by [ClipTransitionEffects]) into a single short MP4 that the main render pipeline consumes as an ordinary
- * forward clip.
+ * Pre-renders an **overlap** clip transition (dissolve, slide, push, wipe, one
+ * drawn by [ClipTransitionEffects], or the app's own through
+ * [CustomClipTransitionComposer]) into a single short MP4 that the main render
+ * pipeline consumes as an ordinary forward clip.
  *
  * It decodes the **tail** of the outgoing clip and the **head** of the incoming
  * clip into packed I420 frames in their *display* orientation, blends them per
@@ -63,6 +65,7 @@ object ClipTransitionRenderer {
      *  across this duration, so a tail/head longer than [outputDurationUs]
      *  is sped up by its clip's playback speed (and vice-versa). `<= 0`
      *  preserves the legacy 1× behavior (output = outgoing tail duration).
+     * @param custom The app's own implementation of a "custom" transition.
      * @param outgoingVolume Volume of the outgoing clip, applied to its side of
      *  the audio crossfade the way its own audio is (null = unchanged).
      * @param outgoingEqualizer Equalizer of the outgoing clip, likewise.
@@ -89,6 +92,7 @@ object ClipTransitionRenderer {
         type: String,
         direction: String,
         curve: String,
+        custom: CustomClipTransitionConfig? = null,
         includeAudio: Boolean,
         outputDurationUs: Long = 0L,
         outgoingVolume: Float? = null,
@@ -186,8 +190,15 @@ object ClipTransitionRenderer {
             val encInfo = MediaCodec.BufferInfo()
             var outFramesRaf: RandomAccessFile? = null
             var inFramesRaf: RandomAccessFile? = null
+            var customComposer: CustomClipTransitionComposer? = null
 
             try {
+                val composer = custom?.let {
+                    // Both sides are read as the outgoing one is tagged, since
+                    // the blend is written as one video: like the built-in
+                    // transitions, one that changes nothing keeps every value.
+                    CustomClipTransitionComposer(it, direction, width, height, outSeg.colors)
+                }.also { customComposer = it }
                 // Read decoded frames back from disk one at a time; since they
                 // are fixed-size each output frame maps to a byte offset, so the
                 // heap only ever holds one frame per side.
@@ -204,6 +215,7 @@ object ClipTransitionRenderer {
                         slowedDown(inSeg, frameCount, frameDurationUs),
                 )
                 var nextEncoderFrame = 0
+                var inputDone = false
                 var outputDone = false
 
                 // Feed all blended frames, draining the encoder as we go.
@@ -225,7 +237,12 @@ object ClipTransitionRenderer {
                             val inFrame = inSide.at(
                                 if (frameCount > 1) progress else 1.0
                             )
-                            val blended = if (ClipTransitionEffects.handles(type)) {
+                            val blended = if (composer != null) {
+                                composer.compose(
+                                    outFrame, inFrame, eased, progress,
+                                    nextEncoderFrame * frameDurationUs, effectiveDurationUs,
+                                )
+                            } else if (ClipTransitionEffects.handles(type)) {
                                 ClipTransitionEffects.compose(
                                     type, direction, outFrame, inFrame,
                                     width, height, eased, progress, effectiveDurationUs,
@@ -250,17 +267,18 @@ object ClipTransitionRenderer {
                             }
                             nextEncoderFrame++
                             onProgress((nextEncoderFrame.toFloat() / frameCount).coerceIn(0f, 1f))
-                            if (nextEncoderFrame == frameCount) {
-                                // Signal EOS after the final frame.
-                                val eosIdx = encoder.dequeueInputBuffer(ENCODER_TIMEOUT_US)
-                                if (eosIdx >= 0) {
-                                    encoder.queueInputBuffer(
-                                        eosIdx, 0, 0,
-                                        nextEncoderFrame * frameDurationUs,
-                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                                    )
-                                }
-                            }
+                        }
+                    } else if (!inputDone) {
+                        // Signal EOS after the final frame, once the encoder
+                        // has a buffer free: without it the loop never ends.
+                        val eosIdx = encoder.dequeueInputBuffer(ENCODER_TIMEOUT_US)
+                        if (eosIdx >= 0) {
+                            encoder.queueInputBuffer(
+                                eosIdx, 0, 0,
+                                nextEncoderFrame * frameDurationUs,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            inputDone = true
                         }
                     }
 
@@ -303,6 +321,9 @@ object ClipTransitionRenderer {
                     }
                 }
             } finally {
+                try { customComposer?.release() } catch (e: Exception) {
+                    Log.w(RENDER_TAG, "Custom transition release failed: ${e.message}")
+                }
                 try { encoder.stop() } catch (_: Exception) {}
                 try { encoder.release() } catch (_: Exception) {}
                 if (muxerStarted) {
@@ -363,6 +384,8 @@ object ClipTransitionRenderer {
         val height: Int,
         /** The source timestamp of each frame, in the order they were written. */
         val ptsUs: LongArray,
+        /** How the frames store their colors, as far as the clip says. */
+        val colors: I420Colors,
     )
 
     /**
@@ -513,6 +536,8 @@ object ClipTransitionRenderer {
         val upright = if (quarterTurns == 0) coded else ByteArray(frameBytes)
         var frameCount = 0
         val ptsUs = ArrayList<Long>()
+        var colorStandard = inputFormat.integerOrNull(MediaFormat.KEY_COLOR_STANDARD)
+        var colorRange = inputFormat.integerOrNull(MediaFormat.KEY_COLOR_RANGE)
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
@@ -549,7 +574,13 @@ object ClipTransitionRenderer {
                 val outIdx = decoder.dequeueOutputBuffer(info, DECODER_TIMEOUT_US)
                 when {
                     outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {}
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {}
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // The decoder also reads the tags in the stream itself.
+                        val format = decoder.outputFormat
+                        format.integerOrNull(MediaFormat.KEY_COLOR_STANDARD)
+                            ?.let { colorStandard = it }
+                        format.integerOrNull(MediaFormat.KEY_COLOR_RANGE)?.let { colorRange = it }
+                    }
                     outIdx >= 0 -> {
                         if (info.size > 0 && info.presentationTimeUs in startUs until endUs) {
                             val image = decoder.getOutputImage(outIdx)
@@ -585,9 +616,13 @@ object ClipTransitionRenderer {
             return null
         }
         return DecodedSegment(
-            framesFile, frameCount, frameBytes, width, height, ptsUs.toLongArray()
+            framesFile, frameCount, frameBytes, width, height, ptsUs.toLongArray(),
+            I420Colors.of(colorStandard, colorRange, width, height),
         )
     }
+
+    private fun MediaFormat.integerOrNull(key: String): Int? =
+        if (containsKey(key)) getInteger(key) else null
 
     /**
      * Reads frame [index] (0-based) from a disk-spilled segment into [buf],

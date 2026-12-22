@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '/core/models/image/layer_shape_mask_model.dart';
 import '/shared/models/time_range_mixin.dart';
+import '/shared/utils/deep_equality.dart';
 import '/shared/utils/parser/int_parser.dart';
 
 /// A video effect the app implements itself, in native code it registers with
@@ -124,48 +125,17 @@ class CustomVideoEffect with TimeRangeMixin {
   bool operator ==(Object other) =>
       other is CustomVideoEffect &&
       other.id == id &&
-      _deepEquals(other.params, params) &&
+      deepEquals(other.params, params) &&
       other.startTime == startTime &&
       other.endTime == endTime &&
       other.shapeMask == shapeMask;
 
   @override
   int get hashCode =>
-      Object.hash(id, _deepHash(params), startTime, endTime, shapeMask);
+      Object.hash(id, deepHash(params), startTime, endTime, shapeMask);
 
   @override
   String toString() =>
       'CustomVideoEffect(id: $id, params: $params, '
       'startTime: $startTime, endTime: $endTime, shapeMask: $shapeMask)';
-}
-
-/// Whether [a] and [b] hold the same values, looking into nested lists and
-/// maps, so params that were built twice still compare equal.
-bool _deepEquals(Object? a, Object? b) {
-  if (a is Map && b is Map) {
-    if (a.length != b.length) return false;
-    for (final key in a.keys) {
-      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
-    }
-    return true;
-  }
-  if (a is List && b is List) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (!_deepEquals(a[i], b[i])) return false;
-    }
-    return true;
-  }
-  return a == b;
-}
-
-/// A hash that agrees with [_deepEquals].
-int _deepHash(Object? value) {
-  if (value is Map) {
-    return Object.hashAllUnordered(
-      value.entries.map((e) => Object.hash(e.key, _deepHash(e.value))),
-    );
-  }
-  if (value is List) return Object.hashAll(value.map(_deepHash));
-  return value.hashCode;
 }

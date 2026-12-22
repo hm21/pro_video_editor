@@ -1,3 +1,7 @@
+## 2.65.0
+- **FEAT**(android, iOS, macOS): An app can draw a clip transition itself. `ClipTransition.custom` names an implementation registered natively with `CustomClipTransitions`: on Android it gets the frames of both clips as textures for a GLSL shader, on iOS and macOS as Core Image images, with the progress, the direction and its own `params`. Clip overlap, speed, keyframes, the loop into the first clip and the audio cross-fade work as in the built-in transitions. A `switch` over `ClipTransitionType` has to handle the new value `custom`, and a list built from `ClipTransitionType.values`, such as a picker, has to leave it out.
+- **FIX**(android): A render with an overlap clip transition no longer hangs when the encoder has no buffer free right after the last blended frame. The end of the stream was then never signalled, and the export waited for it forever.
+
 ## 2.64.0
 - **FEAT**(android): `VideoRenderData.toneMapHdrToSdr` exports an HDR source (HLG or PQ) as 8-bit SDR, so an `mp4` is H.264 instead of 10-bit HEVC. Off by default; iOS and macOS ignore it, as their H.264 export of an HDR source is already SDR.
 

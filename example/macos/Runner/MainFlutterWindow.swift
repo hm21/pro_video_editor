@@ -7,6 +7,7 @@ import pro_video_editor
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     ExampleVideoEffects.register()
+    ExampleClipTransitions.register()
     Task { @MainActor in
       let flutterViewController = FlutterViewController()
       let windowFrame = self.frame
@@ -133,5 +134,44 @@ private final class DelayEffect: CustomVideoEffectRenderer {
   func render(_ frame: CustomVideoEffectFrame) -> CIImage {
     // Until the clip has played that long, there is no earlier frame.
     (frame.history.first ?? nil) ?? frame.image
+  }
+}
+
+/// Custom clip transitions of the example app, which
+/// `integration_test/custom_clip_transition_test.dart` renders.
+enum ExampleClipTransitions {
+  /// Opens the incoming clip like a blind: `count` (default 8) slats that each
+  /// widen in the transition's direction.
+  static let blinds = "example.blinds"
+
+  static func register() {
+    CustomClipTransitions.register(blinds) { params in BlindsTransition(params) }
+  }
+}
+
+private final class BlindsTransition: CustomClipTransitionRenderer {
+  private let count: Int
+
+  init(_ params: [String: Any]) {
+    count = max(1, (params["count"] as? NSNumber)?.intValue ?? 8)
+  }
+
+  func render(_ frame: CustomClipTransitionFrame) -> CIImage {
+    // An elastic curve overshoots, which a slat cannot.
+    let open = CGFloat(min(max(frame.progress, 0), 1))
+    guard open > 0 else { return frame.outgoing }
+
+    let vertical = frame.direction == .up || frame.direction == .down
+    // Core Image's origin is at the bottom left.
+    let backwards = frame.direction == .left || frame.direction == .down
+    let slat = (vertical ? frame.size.height : frame.size.width) / CGFloat(count)
+    return (0..<count).reduce(frame.outgoing) { picture, index in
+      let start = CGFloat(index) * slat + (backwards ? slat * (1 - open) : 0)
+      let rect =
+        vertical
+        ? CGRect(x: 0, y: start, width: frame.size.width, height: slat * open)
+        : CGRect(x: start, y: 0, width: slat * open, height: frame.size.height)
+      return frame.incoming.cropped(to: rect).composited(over: picture)
+    }
   }
 }

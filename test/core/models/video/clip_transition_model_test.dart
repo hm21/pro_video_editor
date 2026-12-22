@@ -72,6 +72,106 @@ void main() {
       expect(transition.toString(), contains('ClipTransition'));
     });
 
+    group('custom', () {
+      const custom = ClipTransition.custom(
+        id: 'divine.ripple',
+        params: {
+          'rings': 3,
+          'colors': [1, 2],
+        },
+        duration: Duration(milliseconds: 600),
+        curve: AnimationCurve.easeOut,
+        direction: ClipTransitionDirection.up,
+      );
+
+      test('sends the id and params beside the shared fields', () {
+        expect(custom.toMap(), {
+          'type': 'custom',
+          'id': 'divine.ripple',
+          'params': {
+            'rings': 3,
+            'colors': [1, 2],
+          },
+          'durationUs': 600000,
+          'curve': 'easeOut',
+          'direction': 'up',
+        });
+      });
+
+      test('reads back what toMap writes', () {
+        expect(ClipTransition.fromMap(custom.toMap()), custom);
+        expect(
+          ClipTransition.fromMap(const {
+            'type': 'custom',
+            'id': 'divine.ripple',
+            'durationUs': 500000,
+          }),
+          const ClipTransition.custom(id: 'divine.ripple'),
+        );
+      });
+
+      test('compares the id, and params by value', () {
+        ClipTransition build(int rings) => ClipTransition.custom(
+          id: 'divine.ripple',
+          params: Map.of({
+            'rings': rings,
+            'colors': List.of([1, 2]),
+          }),
+          duration: custom.duration,
+          curve: custom.curve,
+          direction: custom.direction,
+        );
+
+        expect(build(3), custom);
+        expect(build(3).hashCode, custom.hashCode);
+        expect(build(4), isNot(custom));
+        expect(custom.copyWith(id: 'divine.other'), isNot(custom));
+      });
+
+      test('blends the clips like any other overlap transition', () {
+        expect(custom.type.isOverlap, isTrue);
+        expect(custom.type.isDip, isFalse);
+      });
+
+      group('copyWith', () {
+        test('keeps the id and params', () {
+          final copy = custom.copyWith(duration: Duration.zero);
+          expect(copy.id, custom.id);
+          expect(copy.params, custom.params);
+          expect(copy.duration, Duration.zero);
+        });
+
+        test('drops the id and params for a built-in type', () {
+          final copy = custom.copyWith(type: ClipTransitionType.push);
+          expect(copy.id, isNull);
+          expect(copy.params, isEmpty);
+          expect(copy.direction, custom.direction);
+        });
+
+        test('turns a built-in transition into a custom one with an id', () {
+          final copy = transition.copyWith(id: 'divine.ripple');
+          expect(copy.type, ClipTransitionType.custom);
+          expect(copy.id, 'divine.ripple');
+          expect(copy.duration, transition.duration);
+        });
+
+        test('refuses a custom type without an id', () {
+          expect(
+            () => transition.copyWith(type: ClipTransitionType.custom),
+            throwsArgumentError,
+          );
+        });
+      });
+
+      test('needs its own constructor and an id', () {
+        expect(
+          () => ClipTransition(type: ClipTransitionType.custom),
+          throwsAssertionError,
+        );
+        expect(() => ClipTransition.custom(id: ''), throwsAssertionError);
+      });
+    });
+
     group('VideoSegment integration', () {
       final video = EditorVideo.asset('assets/test.mp4');
 
@@ -100,12 +200,13 @@ void main() {
   });
 
   group('ClipTransitionType', () {
-    test('every type round-trips through its map by name', () {
+    test('every built-in type round-trips through its map by name', () {
       for (final type in ClipTransitionType.values) {
-        final restored = ClipTransition.fromMap(
-          ClipTransition(type: type).toMap(),
-        );
-        expect(restored.type, type);
+        if (type == ClipTransitionType.custom) continue;
+        final map = ClipTransition(type: type).toMap();
+        expect(ClipTransition.fromMap(map).type, type);
+        expect(map.keys, isNot(contains('id')), reason: type.name);
+        expect(map.keys, isNot(contains('params')), reason: type.name);
       }
     });
 

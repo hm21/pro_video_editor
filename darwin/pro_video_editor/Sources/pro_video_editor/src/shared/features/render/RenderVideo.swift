@@ -85,6 +85,15 @@ class RenderVideo {
           return
         }
 
+        // Before any pre-transcode or transition pass: a misspelled id should
+        // not cost minutes of work first.
+        do {
+          try CustomClipTransitionConfig.validate(config.videoClips)
+        } catch {
+          onError(error)
+          return
+        }
+
         // Source timing is an identity-preserving effects mode. Transitions
         // and reverse preprocess on their own clocks; speed edits deliberately
         // change the source timestamps. Reject them before touching media. The
@@ -988,7 +997,7 @@ class RenderVideo {
           incomingPath: next!.inputPath,
           inHeadStartUs: nextStart, inHeadEndUs: nextStart + headSrc,
           outputDurationUs: plan.outputDurationUs,
-          type: t!.type, direction: t!.direction, curve: t!.curve,
+          type: t!.type, direction: t!.direction, curve: t!.curve, custom: t!.custom,
           includeAudio: includeAudio, outputFormat: outputFormat,
           outgoingFrameRate: current.frameRateOverride,
           incomingFrameRate: next!.frameRateOverride,
@@ -1133,7 +1142,7 @@ class RenderVideo {
             incomingPath: first.inputPath,
             inHeadStartUs: firstStart, inHeadEndUs: firstStart + headSrc,
             outputDurationUs: plan.outputDurationUs,
-            type: wrap.type, direction: wrap.direction, curve: wrap.curve,
+            type: wrap.type, direction: wrap.direction, curve: wrap.curve, custom: wrap.custom,
             includeAudio: includeAudio, outputFormat: outputFormat,
             outgoingFrameRate: last.frameRateOverride,
             incomingFrameRate: first.frameRateOverride,

@@ -13,30 +13,37 @@ import io.flutter.plugin.common.MethodCall
  * @property type Transition kind: "dissolve", "fadeToBlack", "fadeToWhite",
  *  "slide", "push", "wipe", "zoomIn", "zoomOut", "spin", "whipPan", "blur",
  *  "glitch", "flash", "iris", "stretch", "lightLeak", "clockWipe", "diagonalWipe",
- *  "flip" or "cube"
+ *  "flip", "cube", or "custom", which the app draws (see [custom])
  * @property durationUs Transition duration in microseconds
  * @property curve Easing curve name (e.g. "linear", "easeInOut")
  * @property direction Direction for directional transitions: "left", "right",
  *  "up" or "down"
+ * @property custom The app's own implementation of a "custom" transition, else null
  */
 data class TransitionConfig(
     val type: String,
     val durationUs: Long,
     val curve: String = "linear",
-    val direction: String = "left"
+    val direction: String = "left",
+    val custom: CustomClipTransitionConfig? = null,
 ) {
     /** True when this transition overlaps and blends the two clips. */
     val isOverlap: Boolean
         get() = type == "dissolve" || type == "slide" || type == "push" ||
-                type == "wipe" || ClipTransitionEffects.handles(type)
+                type == "wipe" || type == CUSTOM_TYPE || ClipTransitionEffects.handles(type)
 
     companion object {
+        /** The [type] of a transition the app draws. */
+        const val CUSTOM_TYPE = "custom"
+
         fun fromMap(map: Map<String, Any?>): TransitionConfig {
+            val type = map["type"] as String
             return TransitionConfig(
-                type = map["type"] as String,
+                type = type,
                 durationUs = (map["durationUs"] as Number).toLong(),
                 curve = map["curve"] as? String ?: "linear",
-                direction = map["direction"] as? String ?: "left"
+                direction = map["direction"] as? String ?: "left",
+                custom = if (type == CUSTOM_TYPE) CustomClipTransitionConfig.fromMap(map) else null,
             )
         }
     }

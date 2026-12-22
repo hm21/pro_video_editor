@@ -1,5 +1,6 @@
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'package:pro_video_editor/core/models/image/layer_animation_model.dart';
+import 'package:pro_video_editor/shared/utils/deep_equality.dart';
 import 'package:pro_video_editor/shared/utils/parser/int_parser.dart';
 
 /// The type of transition to play between two adjacent video clips.
@@ -140,7 +141,11 @@ enum ClipTransitionType {
   /// the incoming clip turns in as the next side, entering from the edge
   /// opposite the configured [ClipTransition.direction]. Black shows around
   /// the cube while it turns. Overlap transition.
-  cube;
+  cube,
+
+  /// A transition the app draws itself, in native code it registers with the
+  /// plugin; see [ClipTransition.custom]. Overlap transition.
+  custom;
 
   /// Whether the transition dips through a color within the clips' own time
   /// ([fadeToBlack], [fadeToWhite]), leaving the output duration unchanged.
@@ -151,6 +156,9 @@ enum ClipTransitionType {
   bool get isOverlap => !isDip;
 
   /// Whether [ClipTransition.direction] changes the transition.
+  ///
+  /// `false` for [custom]: its implementation is handed the direction, but
+  /// only the app knows whether it does anything with it.
   bool get usesDirection =>
       this == slide ||
       this == push ||
@@ -163,6 +171,8 @@ enum ClipTransitionType {
 
   /// Whether the transition flashes: [flash] flashes once, at its midpoint,
   /// and [lightLeak] brightens the picture once, most at its midpoint.
+  ///
+  /// `false` for [custom], which only the app knows about.
   bool get flashes => this == flash || this == lightLeak;
 }
 
@@ -238,10 +248,63 @@ class ClipTransition {
     this.duration = const Duration(milliseconds: 500),
     this.curve = AnimationCurve.linear,
     this.direction = ClipTransitionDirection.left,
-  });
+  }) : id = null,
+       params = const {},
+       assert(
+         type != ClipTransitionType.custom,
+         'Use ClipTransition.custom for a transition of your own',
+       );
+
+  /// Creates a transition the app draws itself, with whatever is registered
+  /// under [id].
+  ///
+  /// The plugin hands the implementation the outgoing and the incoming clip's
+  /// frame for every frame of the transition, both upright and at the size the
+  /// clips show at, moved by their keyframes, together with the progress after
+  /// [curve]. Everything around the picture is the plugin's: which part of the
+  /// clips overlaps, their speed, and the audio cross-fade.
+  ///
+  /// Register the implementation before rendering, on Android:
+  ///
+  /// ```kotlin
+  /// CustomClipTransitions.register("my.ripple") { params -> Ripple(params) }
+  /// ```
+  ///
+  /// and on iOS and macOS:
+  ///
+  /// ```swift
+  /// CustomClipTransitions.register("my.ripple") { params in Ripple(params) }
+  /// ```
+  ///
+  /// A render that names an [id] nothing is registered under fails. An
+  /// implementation that throws while it draws leaves a hard cut, as any other
+  /// transition that cannot be rendered does.
+  const ClipTransition.custom({
+    required String this.id,
+    this.params = const {},
+    this.duration = const Duration(milliseconds: 500),
+    this.curve = AnimationCurve.linear,
+    this.direction = ClipTransitionDirection.left,
+  }) : type = ClipTransitionType.custom,
+       assert(id != '', 'id must not be empty');
 
   /// The kind of transition (dissolve, fade-to-black, slide, …).
   final ClipTransitionType type;
+
+  /// The name the native implementation of a [ClipTransitionType.custom]
+  /// transition is registered under, or `null` for every other type.
+  ///
+  /// Prefix it with your app or package, like `divine.ripple`, so it cannot
+  /// collide with another package's transition.
+  final String? id;
+
+  /// Settings handed to the native implementation of a
+  /// [ClipTransitionType.custom] transition as they are; empty for every other
+  /// type.
+  ///
+  /// Values must be types the platform channel can carry: `null`, `bool`,
+  /// numbers, `String`, and lists and maps of those.
+  final Map<String, Object?> params;
 
   /// How long the transition lasts.
   ///
@@ -266,13 +329,15 @@ class ClipTransition {
   /// The direction for directional transitions (see
   /// [ClipTransitionType.usesDirection]).
   ///
-  /// Ignored for non-directional transitions. Defaults to
+  /// Handed to the implementation of a [ClipTransitionType.custom] transition
+  /// and ignored for other non-directional ones. Defaults to
   /// [ClipTransitionDirection.left].
   final ClipTransitionDirection direction;
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'type': type.name,
+      if (type == ClipTransitionType.custom) ...{'id': id, 'params': params},
       'durationUs': duration.inMicroseconds,
       'curve': curve.name,
       'direction': direction.name,
@@ -280,26 +345,60 @@ class ClipTransition {
   }
 
   factory ClipTransition.fromMap(Map<String, dynamic> map) {
+    final type = ClipTransitionType.values.byName(map['type'] as String);
+    final duration = Duration(microseconds: safeParseInt(map['durationUs']));
+    final curve = AnimationCurve.values.byName(
+      (map['curve'] as String?) ?? 'linear',
+    );
+    final direction = ClipTransitionDirection.values.byName(
+      (map['direction'] as String?) ?? 'left',
+    );
+    if (type == ClipTransitionType.custom) {
+      return ClipTransition.custom(
+        id: map['id'] as String,
+        params: Map<String, Object?>.from(map['params'] as Map? ?? const {}),
+        duration: duration,
+        curve: curve,
+        direction: direction,
+      );
+    }
     return ClipTransition(
-      type: ClipTransitionType.values.byName(map['type'] as String),
-      duration: Duration(microseconds: safeParseInt(map['durationUs'])),
-      curve: AnimationCurve.values.byName(
-        (map['curve'] as String?) ?? 'linear',
-      ),
-      direction: ClipTransitionDirection.values.byName(
-        (map['direction'] as String?) ?? 'left',
-      ),
+      type: type,
+      duration: duration,
+      curve: curve,
+      direction: direction,
     );
   }
 
+  /// Creates a copy with the given fields replaced.
+  ///
+  /// An [id] makes the copy a [ClipTransitionType.custom] transition, and any
+  /// other [type] drops the [id] and [params] of one.
   ClipTransition copyWith({
     ClipTransitionType? type,
+    String? id,
+    Map<String, Object?>? params,
     Duration? duration,
     AnimationCurve? curve,
     ClipTransitionDirection? direction,
   }) {
+    final newType =
+        type ?? (id != null ? ClipTransitionType.custom : this.type);
+    if (newType == ClipTransitionType.custom) {
+      final newId = id ?? this.id;
+      if (newId == null) {
+        throw ArgumentError.notNull('id');
+      }
+      return ClipTransition.custom(
+        id: newId,
+        params: params ?? this.params,
+        duration: duration ?? this.duration,
+        curve: curve ?? this.curve,
+        direction: direction ?? this.direction,
+      );
+    }
     return ClipTransition(
-      type: type ?? this.type,
+      type: newType,
       duration: duration ?? this.duration,
       curve: curve ?? this.curve,
       direction: direction ?? this.direction,
@@ -308,7 +407,10 @@ class ClipTransition {
 
   @override
   String toString() {
-    return 'ClipTransition(type: $type, duration: $duration, '
+    final custom = type == ClipTransitionType.custom
+        ? 'id: $id, params: $params, '
+        : '';
+    return 'ClipTransition(type: $type, ${custom}duration: $duration, '
         'curve: $curve, direction: $direction)';
   }
 
@@ -316,6 +418,8 @@ class ClipTransition {
   bool operator ==(covariant ClipTransition other) {
     if (identical(this, other)) return true;
     return other.type == type &&
+        other.id == id &&
+        deepEquals(other.params, params) &&
         other.duration == duration &&
         other.curve == curve &&
         other.direction == direction;
@@ -323,5 +427,5 @@ class ClipTransition {
 
   @override
   int get hashCode =>
-      type.hashCode ^ duration.hashCode ^ curve.hashCode ^ direction.hashCode;
+      Object.hash(type, id, deepHash(params), duration, curve, direction);
 }
