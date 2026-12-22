@@ -151,6 +151,7 @@ internal class CustomClipTransitionComposer(
             setTexture("uLuma", planes[0], 0)
             setTexture("uChromaU", planes[1], 1)
             setTexture("uChromaV", planes[2], 2)
+            setFloats("uChromaSize", floatArrayOf(chromaWidth.toFloat(), chromaHeight.toFloat()))
             setFloats("uOffset", colors.offset)
             setFloats("uToRgb", colors.toRgb)
             draw()
@@ -170,16 +171,8 @@ internal class CustomClipTransitionComposer(
     private fun createPlanes() {
         GLES20.glGenTextures(planes.size, planes, 0)
         planes.forEachIndexed { index, texture ->
+            // Filter and wrap are set whenever the shader binds the texture.
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-            // Unfiltered, so each pixel takes its own chroma sample as it is
-            // and I420Colors.toI420 gets it back unchanged: a frame the app's
-            // transition leaves alone matches the clip beside it.
-            for (filter in listOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) {
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, filter, GLES20.GL_NEAREST)
-            }
-            for (wrap in listOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T)) {
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, wrap, GLES20.GL_CLAMP_TO_EDGE)
-            }
             GLES20.glTexImage2D(
                 GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE,
                 if (index == 0) width else width / 2, if (index == 0) height else height / 2,
@@ -201,6 +194,12 @@ internal class CustomClipTransitionComposer(
     private companion object {
         // I420 rows run from the top and GL textures from the bottom, hence the
         // flipped sampling. highp lands on the texel centers of a large frame.
+        //
+        // Media3 filters every texture it binds, which would mix the chroma of
+        // neighboring samples into each other. Read at the center of its own
+        // sample, each pixel takes the chroma as it is and I420Colors.toI420
+        // gets it back unchanged: a frame the app's transition leaves alone
+        // matches the clip beside it.
         const val I420_TO_RGB_SHADER =
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
             "precision highp float;\n" +
@@ -210,13 +209,15 @@ internal class CustomClipTransitionComposer(
             "uniform sampler2D uLuma;\n" +
             "uniform sampler2D uChromaU;\n" +
             "uniform sampler2D uChromaV;\n" +
+            "uniform vec2 uChromaSize;\n" +
             "uniform vec3 uOffset;\n" +
             "uniform mat3 uToRgb;\n" +
             "varying vec2 vTexCoord;\n" +
             "void main() {\n" +
             "  vec2 at = vec2(vTexCoord.x, 1.0 - vTexCoord.y);\n" +
-            "  vec3 yuv = vec3(texture2D(uLuma, at).r, texture2D(uChromaU, at).r,\n" +
-            "      texture2D(uChromaV, at).r);\n" +
+            "  vec2 chromaAt = (floor(at * uChromaSize) + 0.5) / uChromaSize;\n" +
+            "  vec3 yuv = vec3(texture2D(uLuma, at).r, texture2D(uChromaU, chromaAt).r,\n" +
+            "      texture2D(uChromaV, chromaAt).r);\n" +
             "  gl_FragColor = vec4(clamp(uToRgb * (yuv - uOffset), 0.0, 1.0), 1.0);\n" +
             "}"
     }

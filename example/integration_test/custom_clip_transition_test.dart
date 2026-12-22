@@ -23,9 +23,19 @@ void main() {
   const teal = Color(0xFF227788);
   const ms = Duration(milliseconds: 1);
 
-  Future<Uint8List> solidPng(Color color) async {
+  /// A picture of [color], with every other two columns in [stripes].
+  Future<Uint8List> png(Color color, {Color? stripes}) async {
     final recorder = PictureRecorder();
-    Canvas(recorder).drawRect(Offset.zero & canvas, Paint()..color = color);
+    final picture = Canvas(recorder)
+      ..drawRect(Offset.zero & canvas, Paint()..color = color);
+    if (stripes != null) {
+      for (var x = 2.0; x < canvas.width; x += 4) {
+        picture.drawRect(
+          Rect.fromLTWH(x, 0, 2, canvas.height),
+          Paint()..color = stripes,
+        );
+      }
+    }
     final image = await recorder.endRecording().toImage(
       canvas.width.toInt(),
       canvas.height.toInt(),
@@ -34,15 +44,17 @@ void main() {
     return data!.buffer.asUint8List();
   }
 
-  /// A two-second clip of a single color.
-  Future<EditorVideo> solidVideo(Color color) async {
+  /// A two-second clip of the [png] of [color] and [stripes].
+  Future<EditorVideo> still(Color color, {Color? stripes}) async {
     final bytes = await pve.renderVideo(
       VideoRenderData(
         videoSegments: [
           VideoSegment(video: EditorVideo.asset('assets/tests/test_d.mp4')),
         ],
         imageLayers: [
-          ImageLayer(image: EditorLayerImage.memory(await solidPng(color))),
+          ImageLayer(
+            image: EditorLayerImage.memory(await png(color, stripes: stripes)),
+          ),
         ],
         transform: ExportTransform(
           width: canvas.width.toInt(),
@@ -95,19 +107,21 @@ void main() {
   late EditorVideo outgoing;
   late EditorVideo incoming;
 
-  /// Two seconds of each clip with [transition] between them.
-  Future<Uint8List> render(ClipTransition transition) => pve.renderVideo(
-    VideoRenderData(
-      videoSegments: [
-        VideoSegment(video: outgoing, transition: transition),
-        VideoSegment(video: incoming),
-      ],
-    ),
-  );
+  /// Two seconds of [first], the [outgoing] clip unless given, and of the
+  /// [incoming] one with [transition] between them.
+  Future<Uint8List> render(ClipTransition transition, {EditorVideo? first}) =>
+      pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [
+            VideoSegment(video: first ?? outgoing, transition: transition),
+            VideoSegment(video: incoming),
+          ],
+        ),
+      );
 
   setUpAll(() async {
-    outgoing = await solidVideo(orange);
-    incoming = await solidVideo(teal);
+    outgoing = await still(orange);
+    incoming = await still(teal);
   });
 
   // The transition lasts a second, from 1 s to 2 s of a 3 s video.
@@ -199,6 +213,37 @@ void main() {
         expect(during[1][c], closeTo(before[1][c], 6), reason: 'outgoing $c');
         expect(during[0][c], closeTo(after[0][c], 6), reason: 'incoming $c');
       }
+    });
+
+    testWidgets('keeps the fine color detail it does not touch', (_) async {
+      final out = await render(
+        const ClipTransition.custom(
+          id: 'example.blinds',
+          params: {'count': 1},
+          duration: second,
+          direction: ClipTransitionDirection.right,
+        ),
+        first: await still(orange, stripes: teal),
+      );
+
+      // How much further red is above blue in an orange stripe than in the teal
+      // one beside it, on the side that still shows the outgoing clip.
+      Future<double> contrast(Duration at) async {
+        final colors = await colorsAt(out, at, [
+          for (var x = 480; x < 560; x += 2)
+            Offset((x + 0.5) / canvas.width, 0.5),
+        ]);
+        var sum = 0;
+        for (var i = 0; i < colors.length; i += 2) {
+          sum += colors[i][0] - colors[i][2];
+          sum -= colors[i + 1][0] - colors[i + 1][2];
+        }
+        return sum * 2 / colors.length;
+      }
+
+      final before = await contrast(ms * 500);
+      expect(before, greaterThan(100), reason: 'the stripes blurred already');
+      expect(await contrast(ms * 1500), closeTo(before, before * 0.15));
     });
 
     testWidgets('closes a loop from the last clip into the first', (_) async {
