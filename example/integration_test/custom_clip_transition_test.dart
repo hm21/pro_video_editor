@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -271,6 +272,31 @@ void main() {
       ]);
       expect(colors[0], isIncoming());
       expect(colors[1], isOutgoing());
+    });
+  });
+
+  group('a custom transition on Android', skip: !Platform.isAndroid, () {
+    testWidgets('may leave blending on', (_) async {
+      Future<List<int>> halfway(ClipTransition transition) async {
+        final out = await render(transition);
+        return (await colorsAt(out, ms * 1500, const [
+          Offset(0.5, 0.5),
+        ])).single;
+      }
+
+      // Adding up both clips, each faded by the progress, is a dissolve.
+      final additive = await halfway(
+        const ClipTransition.custom(id: 'example.additive', duration: second),
+      );
+      final dissolve = await halfway(
+        const ClipTransition(
+          type: ClipTransitionType.dissolve,
+          duration: second,
+        ),
+      );
+      for (var c = 0; c < 3; c++) {
+        expect(additive[c], closeTo(dissolve[c], 15), reason: 'channel $c');
+      }
     });
   });
 

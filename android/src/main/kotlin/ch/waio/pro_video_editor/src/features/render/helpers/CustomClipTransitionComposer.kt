@@ -87,6 +87,7 @@ internal class CustomClipTransitionComposer(
         a: ByteArray, b: ByteArray,
         progress: Double, linearProgress: Double, timeUs: Long, durationUs: Long,
     ): ByteArray {
+        resetState()
         drawRgb(a, outgoing)
         drawRgb(b, incoming)
 
@@ -115,6 +116,15 @@ internal class CustomClipTransitionComposer(
         )
         GlUtil.checkGlError()
         return ByteArray(a.size).also { colors.toI420(pixels, width, height, it) }
+    }
+
+    /**
+     * Turns off what the app's renderer may have left on after the frame
+     * before, which would blend, clip or drop the draws of this one.
+     */
+    private fun resetState() {
+        for (capability in LEFTOVER_CAPABILITIES) GLES20.glDisable(capability)
+        GLES20.glColorMask(true, true, true, true)
     }
 
     /** Releases the renderer, every GL object and the context. */
@@ -192,6 +202,11 @@ internal class CustomClipTransitionComposer(
     }
 
     private companion object {
+        val LEFTOVER_CAPABILITIES = intArrayOf(
+            GLES20.GL_BLEND, GLES20.GL_SCISSOR_TEST, GLES20.GL_CULL_FACE,
+            GLES20.GL_DEPTH_TEST, GLES20.GL_STENCIL_TEST,
+        )
+
         // I420 rows run from the top and GL textures from the bottom, hence the
         // flipped sampling. highp lands on the texel centers of a large frame.
         //

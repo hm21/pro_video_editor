@@ -63,7 +63,8 @@ abstract class CustomClipTransitionRenderer {
 
     /**
      * Draws [frame] into the bound framebuffer, which is the size of the frame,
-     * already focused and cleared to black.
+     * already focused and cleared to black. Blending, culling and the scissor,
+     * depth and stencil tests are off, whatever the frame before left on.
      *
      * Leave the framebuffer binding as it is. [CustomVideoEffectShader] draws a
      * quad over it.

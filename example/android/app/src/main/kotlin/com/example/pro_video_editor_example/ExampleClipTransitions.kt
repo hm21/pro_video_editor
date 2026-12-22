@@ -1,5 +1,6 @@
 package com.example.pro_video_editor_example
 
+import android.opengl.GLES20
 import ch.waio.pro_video_editor.effects.CustomClipTransitionDirection
 import ch.waio.pro_video_editor.effects.CustomClipTransitionFrame
 import ch.waio.pro_video_editor.effects.CustomClipTransitionRenderer
@@ -17,8 +18,12 @@ object ExampleClipTransitions {
      */
     const val BLINDS = "example.blinds"
 
+    /** Adds both clips up with blending, which it leaves on, as GL code often does. */
+    const val ADDITIVE = "example.additive"
+
     fun register() {
         CustomClipTransitions.register(BLINDS) { params -> BlindsTransition(params) }
+        CustomClipTransitions.register(ADDITIVE) { AdditiveTransition() }
     }
 }
 
@@ -67,4 +72,34 @@ private class BlindsTransition(params: Map<String, Any?>) : CustomClipTransition
     override fun release() {
         shader.release()
     }
+}
+
+private class AdditiveTransition : CustomClipTransitionRenderer() {
+    private val shader = CustomVideoEffectShader(
+        """
+        precision highp float;
+        uniform sampler2D uFrame;
+        uniform float uShare;
+        varying vec2 vTexCoord;
+        void main() {
+          gl_FragColor = vec4(texture2D(uFrame, vTexCoord).rgb * uShare, 1.0);
+        }
+        """.trimIndent()
+    )
+
+    override fun render(frame: CustomClipTransitionFrame) {
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
+        draw(frame.outgoingTextureId, 1f - frame.progress)
+        draw(frame.incomingTextureId, frame.progress)
+    }
+
+    private fun draw(textureId: Int, share: Float) {
+        shader.use()
+        shader.setTexture("uFrame", textureId, 0)
+        shader.setFloat("uShare", share)
+        shader.draw()
+    }
+
+    override fun release() = shader.release()
 }
