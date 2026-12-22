@@ -66,9 +66,13 @@ internal class CustomClipTransitionComposer(
             output = Target(width, height)
             GlUtil.checkGlError()
 
-            renderer = factory.create(config.params).also { it.configure(width, height) }
+            runApp {
+                renderer = factory.create(config.params)
+                renderer!!.configure(width, height)
+            }
         } catch (e: Exception) {
-            release()
+            // A renderer that is only half set up may well fail to release.
+            try { release() } catch (suppressed: Exception) { e.addSuppressed(suppressed) }
             throw e
         }
     }
@@ -94,19 +98,18 @@ internal class CustomClipTransitionComposer(
         output.focus()
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        renderer!!.render(
-            CustomClipTransitionFrame(
-                outgoingTextureId = outgoing.texture,
-                incomingTextureId = incoming.texture,
-                width = width,
-                height = height,
-                progress = progress.toFloat(),
-                linearProgress = linearProgress.toFloat(),
-                timeUs = timeUs,
-                durationUs = durationUs,
-                direction = direction,
-            )
+        val frame = CustomClipTransitionFrame(
+            outgoingTextureId = outgoing.texture,
+            incomingTextureId = incoming.texture,
+            width = width,
+            height = height,
+            progress = progress.toFloat(),
+            linearProgress = linearProgress.toFloat(),
+            timeUs = timeUs,
+            durationUs = durationUs,
+            direction = direction,
         )
+        runApp { renderer!!.render(frame) }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GlUtil.checkGlError()
 
@@ -130,7 +133,7 @@ internal class CustomClipTransitionComposer(
     /** Releases the renderer, every GL object and the context. */
     fun release() {
         try {
-            renderer?.release()
+            runApp { renderer?.release() }
         } finally {
             renderer = null
             // Destroying the context frees the textures, buffers and programs
@@ -142,6 +145,19 @@ internal class CustomClipTransitionComposer(
             surface = null
             context = null
             this.display = null
+        }
+    }
+
+    /**
+     * Runs the app's own code. What it throws may only cost the transition, but
+     * an [Error], such as the one of a `TODO()`, passes every `catch` for an
+     * [Exception] on the way and would take the app down with it.
+     */
+    private inline fun runApp(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Error) {
+            throw IllegalStateException("The custom clip transition failed: $e", e)
         }
     }
 

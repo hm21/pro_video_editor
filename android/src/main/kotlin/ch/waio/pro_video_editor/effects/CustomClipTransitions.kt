@@ -54,8 +54,9 @@ fun interface CustomClipTransitionFactory {
 /**
  * Draws one custom clip transition, frame by frame, on the GPU.
  *
- * Every method runs on the transition's GL thread with its context current. An
- * exception in one of them leaves a hard cut in place of the transition.
+ * Every method runs on the transition's GL thread with its context current.
+ * Whatever one of them throws before the last frame is drawn leaves a hard cut
+ * in place of the transition.
  */
 abstract class CustomClipTransitionRenderer {
     /** Called once with the frame size, before the first frame. */

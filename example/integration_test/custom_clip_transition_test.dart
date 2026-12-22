@@ -298,6 +298,15 @@ void main() {
         expect(additive[c], closeTo(dissolve[c], 15), reason: 'channel $c');
       }
     });
+
+    testWidgets('that fails with an Error leaves a hard cut', (_) async {
+      final out = await render(
+        const ClipTransition.custom(id: 'example.unfinished', duration: second),
+      );
+
+      final meta = await pve.getMetadata(EditorVideo.memory(out));
+      expect(meta.duration.inMilliseconds, closeTo(4000, 150));
+    });
   });
 
   testWidgets('an id nothing is registered under fails the render', (_) async {

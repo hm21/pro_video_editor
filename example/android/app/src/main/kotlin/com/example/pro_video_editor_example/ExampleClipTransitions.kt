@@ -21,9 +21,13 @@ object ExampleClipTransitions {
     /** Adds both clips up with blending, which it leaves on, as GL code often does. */
     const val ADDITIVE = "example.additive"
 
+    /** Fails with an [Error], which `TODO()` throws, once it draws. */
+    const val UNFINISHED = "example.unfinished"
+
     fun register() {
         CustomClipTransitions.register(BLINDS) { params -> BlindsTransition(params) }
         CustomClipTransitions.register(ADDITIVE) { AdditiveTransition() }
+        CustomClipTransitions.register(UNFINISHED) { UnfinishedTransition() }
     }
 }
 
@@ -102,4 +106,8 @@ private class AdditiveTransition : CustomClipTransitionRenderer() {
     }
 
     override fun release() = shader.release()
+}
+
+private class UnfinishedTransition : CustomClipTransitionRenderer() {
+    override fun render(frame: CustomClipTransitionFrame): Unit = TODO("draw the transition")
 }
