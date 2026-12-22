@@ -609,7 +609,7 @@ CustomClipTransitions.register("my.fade") { params -> FadeTransition(params) }
 class FadeTransition(params: Map<String, Any?>) : CustomClipTransitionRenderer() {
     private val shader = CustomVideoEffectShader(
         """
-        precision mediump float;
+        precision highp float;
         uniform sampler2D uOutgoing;
         uniform sampler2D uIncoming;
         uniform float uProgress;
