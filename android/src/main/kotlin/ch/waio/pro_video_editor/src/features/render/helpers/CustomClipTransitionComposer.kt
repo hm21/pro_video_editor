@@ -1,9 +1,11 @@
 package ch.waio.pro_video_editor.src.features.render.helpers
 
+import android.opengl.EGL14
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES20
+import android.opengl.GLES30
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
 import ch.waio.pro_video_editor.effects.CustomClipTransitionDirection
@@ -39,6 +41,9 @@ internal class CustomClipTransitionComposer(
     private var context: EGLContext? = null
     private var surface: EGLSurface? = null
 
+    /** Whether the context is ES 3, where a bound vertex array takes over the attributes. */
+    private var hasVertexArrays = false
+
     private var toRgb: CustomVideoEffectShader? = null
     private var renderer: CustomClipTransitionRenderer? = null
 
@@ -56,7 +61,7 @@ internal class CustomClipTransitionComposer(
                 "No custom clip transition is registered under \"${config.id}\""
             }
             val display = GlUtil.getDefaultEglDisplay().also { display = it }
-            val context = GlUtil.createEglContext(display).also { context = it }
+            val context = createContext(display).also { context = it }
             surface = GlUtil.createFocusedPlaceholderEglSurface(context, display)
 
             toRgb = CustomVideoEffectShader(I420_TO_RGB_SHADER)
@@ -75,6 +80,20 @@ internal class CustomClipTransitionComposer(
             try { release() } catch (suppressed: Exception) { e.addSuppressed(suppressed) }
             throw e
         }
+    }
+
+    /**
+     * An OpenGL ES 3 context, as Media3 gives the app's custom video effects,
+     * or ES 2 where the device has no other.
+     */
+    private fun createContext(display: EGLDisplay): EGLContext = try {
+        GlUtil.createEglContext(
+            EGL14.EGL_NO_CONTEXT, display, /* openGlVersion= */ 3,
+            GlUtil.EGL_CONFIG_ATTRIBUTES_RGBA_8888,
+        ).also { hasVertexArrays = true }
+    } catch (e: GlUtil.GlException) {
+        // Failing terminated the display, so initialize it again.
+        GlUtil.createEglContext(GlUtil.getDefaultEglDisplay())
     }
 
     /**
@@ -128,6 +147,7 @@ internal class CustomClipTransitionComposer(
     private fun resetState() {
         for (capability in LEFTOVER_CAPABILITIES) GLES20.glDisable(capability)
         GLES20.glColorMask(true, true, true, true)
+        if (hasVertexArrays) GLES30.glBindVertexArray(0)
     }
 
     /** Releases the renderer, every GL object and the context. */
