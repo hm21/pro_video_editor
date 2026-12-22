@@ -143,6 +143,7 @@ The ProVideoEditor is a Flutter widget designed for video editing within your ap
 - 🫥 **Censor Layers**: Blur or pixelate the part of the picture an image layer covers instead of drawing the layer, e.g. to hide a face or a license plate, via `ImageLayer.censor`. The layer's image is the shape of the area, and image layers after it stay sharp on top.
 - 📊 **Audio Visualizer Layers**: Draw bars, mirrored bars, a wave or a ring of bars that move with the sound in an image layer's box, via `ImageLayer.audioVisualizer`. The app hands over the levels of the sound's bands over time and can set how wide the bars are (`barFill`); `AudioVisualizerPainter` draws the same shapes in an editor preview.
 - 🎞️ **Clip Transitions**: Add transitions between adjacent clips — `dissolve`, `fadeToBlack`, `fadeToWhite`, `slide`, `push`, `wipe`, `zoomIn`, `zoomOut`, `spin`, `whipPan`, `blur`, `glitch`, `flash`, `iris`, `stretch`, `lightLeak`, `clockWipe`, `diagonalWipe`, `flip` and `cube` — with configurable duration, easing curve, and direction.
+- 🪄 **Custom Clip Transitions**: Draw a transition yourself in native code — a GLSL shader on Android, Core Image on iOS and macOS — register it under an id, and use it with `ClipTransition.custom`.
 - 🧮 **Color Matrix**: Apply one or multiple 4x5 color matrices (e.g., for filters).
 - 💧 **Blur**: Add a blur effect to the video.
 - ✨ **Video Effects**: `glitch` (channel split and slices that jump sideways), `rgbSplit` (a pulsing color fringe), `vhs` (scanlines, grain and a rolling tracking band), `tvStatic` (heavy flickering grain), `oldFilm` (sepia, grain and flicker), `pixelate`, `pixelPulse` (blocks that sharpen again every second), `strobe`, `negativeFlash`, `vignette`, `blockGlitch` (coarse blocks and slipping slices in short bursts), `filmGrain` (fine, calm grain), `signalInterference` (thin flickering slices and bursts of noise), `crt` (strong scanlines and a slight fringe), `shake`, `zoomPulse` (punches in every half second), `mirror`, `kaleidoscope`, `splitScreen` (the picture four times in a 2×2 grid), `wave` (rows bending along a rolling wave) and `glow` (the brightest areas bloom softly), each with an intensity, an optional time range and `params` that shape it further, such as how often a glitch bursts or how fast a wave rolls. With `triggers` an effect fires on given points in time instead, such as the beats of a song: one zoom punch, flash or glitch burst per trigger. `fadeIn` and `fadeOut` ease an effect in and out instead of switching it on and off at full strength, a `strengthCurve` lets its strength rise and fall over time, for example with how loud the video's sound is, and a `shapeMask` limits it to the inside or the outside of a shape. `VideoEffectPreview` shows the same frames live over a video player.
@@ -177,6 +178,7 @@ The ProVideoEditor is a Flutter widget designed for video editing within your ap
 | `Layer Animations`          | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
 | `Layer Keyframes`           | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
 | `Clip Transitions`          | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
+| `Custom Clip Transitions`   | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
 | `Layer Size`                | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
 | `Layer Masks`               | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
 | `Moving Shape Masks`        | ✅      | ✅  | ✅     | ❌      | ❌     | 🚫   |
@@ -596,6 +598,69 @@ final bytes = await ProVideoEditor.instance.renderVideo(
 ```
 
 An effect that needs earlier frames of the clip lists how far back each lies in `historyOffsetsUs`, in microseconds of the rendered video, and reads them from `frame.history`; `historyScale` keeps them smaller to save memory. The example app registers two such effects for its integration tests in `example/android/.../ExampleVideoEffects.kt`, `example/ios/Runner/AppDelegate.swift` and `example/macos/Runner/MainFlutterWindow.swift`.
+
+#### Custom Clip Transition Example
+A transition of your own works the same way: write it in native code and register it under an id before the first render. It is handed one frame of each clip, both upright and equally large, and the progress from the outgoing clip (0) to the incoming one (1).
+
+```kotlin
+// MainActivity.configureFlutterEngine
+CustomClipTransitions.register("my.fade") { params -> FadeTransition(params) }
+
+class FadeTransition(params: Map<String, Any?>) : CustomClipTransitionRenderer() {
+    private val shader = CustomVideoEffectShader(
+        """
+        precision mediump float;
+        uniform sampler2D uOutgoing;
+        uniform sampler2D uIncoming;
+        uniform float uProgress;
+        varying vec2 vTexCoord;
+        void main() {
+          gl_FragColor = mix(
+              texture2D(uOutgoing, vTexCoord), texture2D(uIncoming, vTexCoord), uProgress);
+        }
+        """.trimIndent()
+    )
+
+    override fun render(frame: CustomClipTransitionFrame) {
+        shader.use()
+        shader.setTexture("uOutgoing", frame.outgoingTextureId, 0)
+        shader.setTexture("uIncoming", frame.incomingTextureId, 1)
+        shader.setFloat("uProgress", frame.progress)
+        shader.draw()
+    }
+
+    override fun release() = shader.release()
+}
+```
+
+```swift
+// AppDelegate
+CustomClipTransitions.register("my.fade") { params in FadeTransition() }
+
+final class FadeTransition: CustomClipTransitionRenderer {
+  func render(_ frame: CustomClipTransitionFrame) -> CIImage {
+    frame.outgoing.applyingFilter(
+      "CIDissolveTransition",
+      parameters: [kCIInputTargetImageKey: frame.incoming, kCIInputTimeKey: frame.progress]
+    )
+  }
+}
+```
+
+Then use it between two clips:
+
+```dart
+VideoSegment(
+  video: EditorVideo.file(path),
+  transition: const ClipTransition.custom(
+    id: 'my.fade',
+    params: {'softness': 0.5},
+    duration: Duration(milliseconds: 600),
+  ),
+),
+```
+
+Like every overlap transition, it needs clips that show at the same size. The example app registers one with a direction and params for its integration tests, next to its custom effects.
 
 #### Extract Audio Example
 

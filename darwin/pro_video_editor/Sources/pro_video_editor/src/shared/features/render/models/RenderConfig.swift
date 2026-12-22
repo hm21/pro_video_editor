@@ -94,7 +94,8 @@ struct ClipTransitionConfig {
   /// Transition kind: "dissolve", "fadeToBlack", "fadeToWhite", "slide",
   /// "push", "wipe", or one ``ClipTransitionEffects`` draws ("zoomIn",
   /// "zoomOut", "spin", "whipPan", "blur", "glitch", "flash", "iris",
-  /// "stretch", "lightLeak", "clockWipe", "diagonalWipe", "flip", "cube").
+  /// "stretch", "lightLeak", "clockWipe", "diagonalWipe", "flip", "cube"), or
+  /// "custom", which the app draws (see ``custom``).
   let type: String
   /// Transition duration in microseconds.
   let durationUs: Int64
@@ -102,12 +103,17 @@ struct ClipTransitionConfig {
   let curve: String
   /// Direction for directional transitions: "left", "right", "up", "down".
   let direction: String
+  /// The app's own implementation of a "custom" transition, else nil.
+  var custom: CustomClipTransitionConfig? = nil
 
   /// True when this transition overlaps and blends the two clips.
   var isOverlap: Bool {
     type == "dissolve" || type == "slide" || type == "push" || type == "wipe"
-      || ClipTransitionEffects.handles(type)
+      || type == Self.customType || ClipTransitionEffects.handles(type)
   }
+
+  /// The ``type`` of a transition the app draws.
+  static let customType = "custom"
 
   /// True when this transition dips through a solid color (no overlap).
   var isDip: Bool {
@@ -119,11 +125,18 @@ struct ClipTransitionConfig {
       let type = args["type"] as? String,
       let durationUs = (args["durationUs"] as? NSNumber)?.int64Value
     else { return nil }
+    var custom: CustomClipTransitionConfig?
+    if type == customType {
+      // Without an id nothing is registered for it, which fails the render.
+      custom = CustomClipTransitionConfig(
+        id: args["id"] as? String ?? "", params: args["params"] as? [String: Any] ?? [:])
+    }
     return ClipTransitionConfig(
       type: type,
       durationUs: durationUs,
       curve: args["curve"] as? String ?? "linear",
-      direction: args["direction"] as? String ?? "left"
+      direction: args["direction"] as? String ?? "left",
+      custom: custom
     )
   }
 }
