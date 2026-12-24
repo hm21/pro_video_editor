@@ -134,6 +134,16 @@ void main() {
           custom.hashCode,
         );
       });
+
+      test('keeps the points it was copied with', () {
+        final taps = [...custom.points];
+        final before = custom.copyWith(points: taps);
+
+        taps.add(const Offset(0.2, 0.2));
+
+        expect(before.points, custom.points);
+        expect(custom.copyWith(points: taps), isNot(before));
+      });
     });
 
     test('keyframes take part in equality', () {

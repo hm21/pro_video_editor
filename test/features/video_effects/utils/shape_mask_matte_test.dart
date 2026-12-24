@@ -188,6 +188,61 @@ void main() {
       }
     });
 
+    testWidgets('rounds the corners part of the way, in the mask\'s box', (
+      tester,
+    ) async {
+      // A square from 50 to 150 on both axes. At 0.4 the corner is cut 20 px
+      // along each edge, and the curve passes 5 px from both of them.
+      final image = renderShapeMaskMatte(
+        arrow.copyWith(
+          size: const Size(0.5, 0.5),
+          cornerRadius: 0.4,
+          points: const [
+            Offset(0, 0),
+            Offset(1, 0),
+            Offset(1, 1),
+            Offset(0, 1),
+          ],
+        ),
+        Duration.zero,
+        width: 200,
+        height: 200,
+      );
+      addTearDown(image.dispose);
+
+      expect(await tester.runAsync(() => alphaAt(image, 52, 52)), 0);
+      // A straight cut or a rounder corner would leave this out.
+      expect(await tester.runAsync(() => alphaAt(image, 57, 57)), 255);
+    });
+
+    testWidgets('shows the middle of a star drawn in one line', (tester) async {
+      for (final roundness in [0.0, 0.3]) {
+        final image = renderShapeMaskMatte(
+          arrow.copyWith(
+            cornerRadius: roundness,
+            points: const [
+              Offset(0.5, 0),
+              Offset(0.8, 0.9),
+              Offset(0, 0.35),
+              Offset(1, 0.35),
+              Offset(0.2, 0.9),
+            ],
+          ),
+          Duration.zero,
+          width: 100,
+          height: 100,
+        );
+        addTearDown(image.dispose);
+
+        expect(
+          await tester.runAsync(() => alphaAt(image, 50, 50)),
+          255,
+          reason: 'corners $roundness',
+        );
+        expect(await tester.runAsync(() => alphaAt(image, 50, 90)), 0);
+      }
+    });
+
     testWidgets('shows nothing through a custom shape without points', (
       tester,
     ) async {

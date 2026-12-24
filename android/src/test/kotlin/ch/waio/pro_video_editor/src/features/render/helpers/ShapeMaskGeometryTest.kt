@@ -146,6 +146,23 @@ internal class ShapeMaskGeometryTest {
     }
 
     @Test
+    fun `a partly round custom shape is cut that far along its edges, in its box`() {
+        val square = listOf(Pair(0.0, 0.0), Pair(1.0, 0.0), Pair(1.0, 1.0), Pair(0.0, 1.0))
+
+        val ops = ShapeMaskGeometry.custom(square, 0.4, MaskRect(50.0, 50.0, 150.0, 150.0))
+
+        assertEquals(
+            listOf(
+                MaskPathOp.MoveTo(50.0, 70.0),
+                MaskPathOp.QuadTo(50.0, 50.0, 70.0, 50.0),
+                MaskPathOp.LineTo(130.0, 50.0),
+                MaskPathOp.QuadTo(150.0, 50.0, 150.0, 70.0),
+            ),
+            ops.take(4),
+        )
+    }
+
+    @Test
     fun `a custom shape of fewer than three points has no outline`() {
         val box = MaskRect(0.0, 0.0, 100.0, 100.0)
 
