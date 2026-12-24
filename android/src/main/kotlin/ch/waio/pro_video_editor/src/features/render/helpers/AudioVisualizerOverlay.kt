@@ -109,15 +109,15 @@ internal class AudioVisualizerOverlay(
             canvas.drawRoundRect(rect, radius, radius, paint)
             canvas.restore()
         }
-        val wave = shapes.wave ?: return
+        val outline = shapes.outline ?: return
         path.reset()
-        path.moveTo(wave[0].toFloat(), wave[1].toFloat())
+        path.moveTo(outline[0].toFloat(), outline[1].toFloat())
         var i = 2
-        while (i + 5 < wave.size) {
+        while (i + 5 < outline.size) {
             path.cubicTo(
-                wave[i].toFloat(), wave[i + 1].toFloat(),
-                wave[i + 2].toFloat(), wave[i + 3].toFloat(),
-                wave[i + 4].toFloat(), wave[i + 5].toFloat(),
+                outline[i].toFloat(), outline[i + 1].toFloat(),
+                outline[i + 2].toFloat(), outline[i + 3].toFloat(),
+                outline[i + 4].toFloat(), outline[i + 5].toFloat(),
             )
             i += 6
         }

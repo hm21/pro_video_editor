@@ -4,7 +4,7 @@ import kotlin.math.floor
 import kotlin.math.max
 
 /**
- * Draws bars or a wave that move with the sound in an image layer's box,
+ * Draws bars or a shape that move with the sound in an image layer's box,
  * instead of its image; see `LayerAudioVisualizer` on the Dart side.
  *
  * @property style How the levels are drawn.
@@ -25,7 +25,7 @@ class LayerAudioVisualizerConfig(
     val barFill: Double? = null,
 ) {
 
-    enum class Style { BARS, MIRRORED_BARS, WAVE, CIRCLE }
+    enum class Style { BARS, MIRRORED_BARS, WAVE, CIRCLE, BLOCKS, BLOB }
 
     /** How many rows [levels] holds. */
     val frameCount: Int get() = levels.size / bandCount
@@ -109,6 +109,8 @@ class LayerAudioVisualizerConfig(
                 "mirroredBars" -> Style.MIRRORED_BARS
                 "wave" -> Style.WAVE
                 "circle" -> Style.CIRCLE
+                "blocks" -> Style.BLOCKS
+                "blob" -> Style.BLOB
                 else -> Style.BARS
             }
             val framesPerSecond = (map["framesPerSecond"] as? Number)?.toDouble()

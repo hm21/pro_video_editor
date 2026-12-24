@@ -33,9 +33,18 @@ enum AudioVisualizerStyle {
   /// Rounded bars pointing outward from a ring in the middle of the box, the
   /// bands running from the top down both sides, so the ring is symmetric.
   circle,
+
+  /// One stack of blocks per band, side by side, growing block by block from
+  /// the bottom of the box, like the lights of a hi-fi equalizer; the first
+  /// band is on the left.
+  blocks,
+
+  /// A filled round shape in the middle of the box that swells with all bands
+  /// together and bulges where one is louder than the rest.
+  blob,
 }
 
-/// Turns an [ImageLayer] into an audio visualizer: bars or a wave that move
+/// Turns an [ImageLayer] into an audio visualizer: bars or a shape that move
 /// with the sound, drawn in the layer's box instead of its image.
 ///
 /// The visualizer does not listen to the video's audio itself. It draws
@@ -159,11 +168,14 @@ class LayerAudioVisualizer {
   /// How much of its share of the box a bar fills, from above 0 to 1; the
   /// rest is the gap to the next bar.
   ///
-  /// [AudioVisualizerStyle.wave] has no bars and ignores it.
+  /// For [AudioVisualizerStyle.blocks] it is how wide the blocks are; the gap
+  /// between two blocks of a stack stays the same.
+  /// [AudioVisualizerStyle.wave] and [AudioVisualizerStyle.blob] have no bars
+  /// and ignore it.
   ///
-  /// **Default**: `null`, which is `0.7` for [AudioVisualizerStyle.bars] and
-  /// [AudioVisualizerStyle.mirroredBars] and `0.6` for
-  /// [AudioVisualizerStyle.circle].
+  /// **Default**: `null`, which is `0.7` for [AudioVisualizerStyle.bars],
+  /// [AudioVisualizerStyle.mirroredBars] and [AudioVisualizerStyle.blocks] and
+  /// `0.6` for [AudioVisualizerStyle.circle].
   final double? barFill;
 
   /// How many rows [levels] holds.
