@@ -2,6 +2,7 @@ package ch.waio.pro_video_editor.src.features.render.helpers
 
 import ch.waio.pro_video_editor.src.features.render.models.LayerAudioVisualizerConfig.Style
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -195,6 +196,37 @@ internal class AudioVisualizerShapesTest {
         val outline = shapes.outline!!
         assertEquals(expected.size, outline.size)
         for (i in expected.indices) assertEquals(expected[i], outline[i], 1e-9, "value $i")
+    }
+
+    @Test
+    fun aBlobPutsBandsOfTheLowerHalfNextToTheUpperHalf() {
+        // Every band at its own level, more of them than share a full bulge.
+        val levels = FloatArray(15) { it / 16f }
+        val outline = audioVisualizerShapes(Style.BLOB, 100.0, 100.0, levels).outline!!
+        // How far each point lies from the middle: bands 0, 8, 1, 9, 2 and so on.
+        val expected = doubleArrayOf(
+            29.8128437969, 36.4149960564, 30.6381128293, 37.2402650888,
+            31.4633818618, 38.0655341213, 32.2886508942, 38.8908031537,
+            33.1139199266, 39.7160721861, 33.9391889591, 40.5413412186,
+            34.7644579915, 41.3666102510, 35.5897270239,
+        )
+
+        for (i in expected.indices) {
+            val distance = hypot(outline[i * 6] - 50, outline[i * 6 + 1] - 50)
+            assertEquals(expected[i], distance, 1e-9, "point $i")
+        }
+    }
+
+    @Test
+    fun aLoudBlobStaysInItsBoxBesideASilentBand() {
+        // Band 6 is the point right of the top, and tilts the curve through
+        // the top up out of the box.
+        val levels = FloatArray(12) { if (it == 6) 0f else 1f }
+        val outline = audioVisualizerShapes(Style.BLOB, 100.0, 100.0, levels).outline!!
+
+        // The control point left of the top, held to the circle in the box.
+        assertEquals(42.9624439405, outline[outline.size - 4], 1e-9)
+        assertEquals(0.4977494985, outline[outline.size - 3], 1e-9)
     }
 
     @Test

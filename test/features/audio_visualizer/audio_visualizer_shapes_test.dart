@@ -347,6 +347,50 @@ void main() {
       ]);
     });
 
+    test('a blob puts bands of the lower half next to the upper half', () {
+      // Every band at its own level, more of them than share a full bulge.
+      final outline = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blob,
+        width: 100,
+        height: 100,
+        levels: [for (var band = 0; band < 15; band++) band / 16],
+      ).outline!;
+
+      // How far each point lies from the middle: bands 0, 8, 1, 9, 2 and so on.
+      expect(
+        [
+          for (var i = 0; i < 15 * 6; i += 6)
+            math.sqrt(
+              math.pow(outline[i] - 50, 2) + math.pow(outline[i + 1] - 50, 2),
+            ),
+        ],
+        [
+          for (final value in const [
+            29.8128437969, 36.4149960564, 30.6381128293, 37.2402650888, //
+            31.4633818618, 38.0655341213, 32.2886508942, 38.8908031537,
+            33.1139199266, 39.7160721861, 33.9391889591, 40.5413412186,
+            34.7644579915, 41.3666102510, 35.5897270239,
+          ])
+            closeTo(value, 1e-9),
+        ],
+      );
+    });
+
+    test('a loud blob stays in its box beside a silent band', () {
+      // Band 6 is the point right of the top, and tilts the curve through the
+      // top up out of the box.
+      final outline = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blob,
+        width: 100,
+        height: 100,
+        levels: [for (var band = 0; band < 12; band++) band == 6 ? 0 : 1],
+      ).outline!;
+
+      // The control point left of the top, held to the circle in the box.
+      expect(outline[outline.length - 4], closeTo(42.9624439405, 1e-9));
+      expect(outline[outline.length - 3], closeTo(0.4977494985, 1e-9));
+    });
+
     test('a blob of one loudness is a round circle that fits the box', () {
       for (final (level, radius) in [(0.0, 25.0), (1.0, 50.0)]) {
         for (final bands in [1, 6, 12, 48]) {
@@ -395,7 +439,8 @@ void main() {
           height: 60,
           levels: [
             for (var band = 0; band < 6 + round % 43; band++)
-              random.nextBool() ? 1 : random.nextDouble(),
+              // Mostly loud: a quiet band among them tilts the curve most.
+              random.nextInt(8) > 0 ? 1 : random.nextDouble(),
           ],
         ).outline!;
         // A curve stays within its control points.

@@ -4548,6 +4548,41 @@ final class AudioVisualizerTests: XCTestCase {
     }
   }
 
+  func testABlobPutsBandsOfTheLowerHalfNextToTheUpperHalf() throws {
+    // Every band at its own level, more of them than share a full bulge.
+    let shapes = audioVisualizerShapes(
+      style: .blob, width: 100, height: 100, levels: (0..<15).map { Float($0) / 16 })
+    // How far each point lies from the middle: bands 0, 8, 1, 9, 2 and so on.
+    let expected: [Double] = [
+      29.8128437969, 36.4149960564, 30.6381128293, 37.2402650888,
+      31.4633818618, 38.0655341213, 32.2886508942, 38.8908031537,
+      33.1139199266, 39.7160721861, 33.9391889591, 40.5413412186,
+      34.7644579915, 41.3666102510, 35.5897270239,
+    ]
+
+    let outline = try XCTUnwrap(shapes.outline)
+    XCTAssertEqual(outline.count, 2 + 15 * 6)
+    guard outline.count == 2 + 15 * 6 else { return }
+    for (index, value) in expected.enumerated() {
+      let distance = hypot(outline[index * 6] - 50, outline[index * 6 + 1] - 50)
+      XCTAssertEqual(distance, value, accuracy: 1e-9, "point \(index)")
+    }
+  }
+
+  func testALoudBlobStaysInItsBoxBesideASilentBand() throws {
+    // Band 6 is the point right of the top, and tilts the curve through the
+    // top up out of the box.
+    let shapes = audioVisualizerShapes(
+      style: .blob, width: 100, height: 100, levels: (0..<12).map { $0 == 6 ? 0 : 1 })
+
+    let outline = try XCTUnwrap(shapes.outline)
+    XCTAssertEqual(outline.count, 2 + 12 * 6)
+    guard outline.count == 2 + 12 * 6 else { return }
+    // The control point left of the top, held to the circle in the box.
+    XCTAssertEqual(outline[outline.count - 4], 42.9624439405, accuracy: 1e-9)
+    XCTAssertEqual(outline[outline.count - 3], 0.4977494985, accuracy: 1e-9)
+  }
+
   func testReadsTheNamesOfEveryStyle() {
     let names = ["bars", "mirroredBars", "wave", "circle", "blocks", "blob"]
     XCTAssertEqual(
