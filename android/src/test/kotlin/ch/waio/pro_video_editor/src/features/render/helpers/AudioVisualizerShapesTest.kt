@@ -158,6 +158,20 @@ internal class AudioVisualizerShapesTest {
     }
 
     @Test
+    fun aStackIsAsHighAsItsLevelToTheNearestBlock() {
+        val shapes = audioVisualizerShapes(
+            Style.BLOCKS, 80.0, 60.0,
+            // 0.48, 0.6, 1.5, 2.4, 4.5, 7.5, 11.4 and 11.52 blocks.
+            floatArrayOf(0.04f, 0.05f, 0.125f, 0.2f, 0.375f, 0.625f, 0.95f, 0.96f),
+        )
+
+        assertEquals(
+            listOf(1, 1, 2, 2, 5, 8, 11, 12),
+            List(8) { band -> shapes.bars.count { (it.left / 10).toInt() == band } },
+        )
+    }
+
+    @Test
     fun aBlockFillsTheShareOfItsSlotItIsGiven() {
         val shapes = audioVisualizerShapes(Style.BLOCKS, 120.0, 60.0, floatArrayOf(0f), 0.5)
 

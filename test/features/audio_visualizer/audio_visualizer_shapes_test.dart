@@ -264,6 +264,24 @@ void main() {
       expect(shapes.bars[18], bar(86, 0.75, 114, 4.25, 0.7));
     });
 
+    test('a stack is as high as its level, to the nearest block', () {
+      final shapes = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blocks,
+        width: 80,
+        height: 60,
+        // 0.48, 0.6, 1.5, 2.4, 4.5, 7.5, 11.4 and 11.52 blocks.
+        levels: const [0.04, 0.05, 0.125, 0.2, 0.375, 0.625, 0.95, 0.96],
+      );
+
+      expect(
+        [
+          for (var band = 0; band < 8; band++)
+            shapes.bars.where((block) => block.left ~/ 10 == band).length,
+        ],
+        [1, 1, 2, 2, 5, 8, 11, 12],
+      );
+    });
+
     test('a block fills the share of its slot it is given', () {
       final shapes = audioVisualizerShapes(
         style: AudioVisualizerStyle.blocks,

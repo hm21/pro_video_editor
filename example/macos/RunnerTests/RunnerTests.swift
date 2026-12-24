@@ -4508,6 +4508,17 @@ final class AudioVisualizerTests: XCTestCase {
       ], [0, 1, 6, 18].map { shapes.bars[$0] })
   }
 
+  func testAStackIsAsHighAsItsLevelToTheNearestBlock() {
+    let shapes = audioVisualizerShapes(
+      style: .blocks, width: 80, height: 60,
+      // 0.48, 0.6, 1.5, 2.4, 4.5, 7.5, 11.4 and 11.52 blocks.
+      levels: [0.04, 0.05, 0.125, 0.2, 0.375, 0.625, 0.95, 0.96])
+
+    XCTAssertEqual(
+      (0..<8).map { band in shapes.bars.filter { Int($0.left / 10) == band }.count },
+      [1, 1, 2, 2, 5, 8, 11, 12])
+  }
+
   func testABlockFillsTheShareOfItsSlotItIsGiven() {
     let shapes = audioVisualizerShapes(
       style: .blocks, width: 120, height: 60, levels: [0], barFill: 0.5)
