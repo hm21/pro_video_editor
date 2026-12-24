@@ -50,10 +50,9 @@ const double audioVisualizerBlobBulgeBands = 8;
 /// would not make it round.
 const int audioVisualizerBlobMinPoints = 6;
 
-/// A rounded bar of a visualizer: a box with fully rounded corners of
-/// [radius], turned [rotation] radians clockwise about the point
-/// ([pivotX], [pivotY]) of the layer's box, its own coordinates measured
-/// from that point.
+/// A bar or a block of a visualizer: a box with rounded corners of [radius],
+/// turned [rotation] radians clockwise about the point ([pivotX], [pivotY])
+/// of the layer's box, its own coordinates measured from that point.
 @immutable
 class AudioVisualizerBar {
   /// Creates a bar.

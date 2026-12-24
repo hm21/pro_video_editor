@@ -168,6 +168,8 @@ class LayerAudioVisualizer {
   /// How much of its share of the box a bar fills, from above 0 to 1; the
   /// rest is the gap to the next bar.
   ///
+  /// For [AudioVisualizerStyle.blocks] it is how wide the blocks are; the gap
+  /// between two blocks of a stack stays the same.
   /// [AudioVisualizerStyle.wave] and [AudioVisualizerStyle.blob] have no bars
   /// and ignore it.
   ///

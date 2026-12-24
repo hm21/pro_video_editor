@@ -50,9 +50,9 @@ internal const val AUDIO_VISUALIZER_BLOB_BULGE_BANDS = 8.0
 internal const val AUDIO_VISUALIZER_BLOB_MIN_POINTS = 6
 
 /**
- * A rounded bar: a box with fully rounded corners of [radius], turned
- * [rotation] radians clockwise about ([pivotX], [pivotY]) of the layer's box,
- * its own coordinates measured from that point.
+ * A bar or a block: a box with rounded corners of [radius], turned [rotation]
+ * radians clockwise about ([pivotX], [pivotY]) of the layer's box, its own
+ * coordinates measured from that point.
  */
 internal data class AudioVisualizerBar(
     val left: Double,

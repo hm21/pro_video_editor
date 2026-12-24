@@ -42,9 +42,9 @@ func audioVisualizerUnitLevel(_ level: Float) -> Double {
   level.isNaN ? 0 : min(1, max(0, Double(level)))
 }
 
-/// A rounded bar: a box with fully rounded corners of `radius`, turned
-/// `rotation` radians clockwise about (`pivotX`, `pivotY`) of the layer's box,
-/// its own coordinates measured from that point.
+/// A bar or a block: a box with rounded corners of `radius`, turned `rotation`
+/// radians clockwise about (`pivotX`, `pivotY`) of the layer's box, its own
+/// coordinates measured from that point.
 struct AudioVisualizerBar: Equatable {
   var left: Double
   var top: Double
