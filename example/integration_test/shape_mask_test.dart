@@ -174,6 +174,30 @@ void main() {
       );
     });
 
+    testWidgets('shows the clip inside a shape of its own points', (_) async {
+      // An arrow head pointing right, its notch in the middle of its left
+      // side.
+      final out = await renderMasked(
+        const LayerShapeMask(
+          shape: LayerShapeMaskShape.custom,
+          size: Size(0.8, 0.8),
+          points: [
+            Offset(0, 0),
+            Offset(1, 0.5),
+            Offset(0, 1),
+            Offset(0.375, 0.5),
+          ],
+        ),
+      );
+
+      await expectShape(
+        out,
+        const Duration(milliseconds: 400),
+        shown: const [Offset(0.6, 0.5), Offset(0.35, 0.3), Offset(0.35, 0.7)],
+        hidden: const [Offset(0.2, 0.5), Offset(0.8, 0.2), Offset(0.8, 0.8)],
+      );
+    });
+
     testWidgets('moves the shape with its keyframes', (_) async {
       final out = await renderMasked(sliding);
 

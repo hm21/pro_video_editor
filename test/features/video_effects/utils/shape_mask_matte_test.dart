@@ -137,6 +137,71 @@ void main() {
       expect(await tester.runAsync(() => alphaAt(image, 1, 1)), 255);
     });
 
+    // An arrow head pointing right, its notch in the middle of its left side.
+    const arrow = LayerShapeMask(
+      shape: LayerShapeMaskShape.custom,
+      size: Size(1, 1),
+      points: [Offset(0, 0), Offset(1, 0.5), Offset(0, 1), Offset(0.4, 0.5)],
+    );
+
+    testWidgets('draws a custom shape through its points, mirrored with the '
+        'mask', (tester) async {
+      for (final (mask, shown, hidden) in [
+        (arrow, (60, 50), (15, 50)),
+        (arrow.copyWith(mirrored: true), (40, 50), (85, 50)),
+      ]) {
+        final image = renderShapeMaskMatte(
+          mask,
+          Duration.zero,
+          width: 100,
+          height: 100,
+        );
+        addTearDown(image.dispose);
+
+        expect(
+          await tester.runAsync(() => alphaAt(image, shown.$1, shown.$2)),
+          255,
+        );
+        expect(
+          await tester.runAsync(() => alphaAt(image, hidden.$1, hidden.$2)),
+          0,
+        );
+      }
+    });
+
+    testWidgets('rounds the corners of a custom shape', (tester) async {
+      final square = arrow.copyWith(
+        points: const [Offset(0, 0), Offset(1, 0), Offset(1, 1), Offset(0, 1)],
+      );
+      for (final (roundness, corner) in [(0.0, 255), (1.0, 0)]) {
+        final image = renderShapeMaskMatte(
+          square.copyWith(cornerRadius: roundness),
+          Duration.zero,
+          width: 100,
+          height: 100,
+        );
+        addTearDown(image.dispose);
+
+        expect(await tester.runAsync(() => alphaAt(image, 4, 4)), corner);
+        // The curve touches the middle of every edge.
+        expect(await tester.runAsync(() => alphaAt(image, 50, 2)), 255);
+      }
+    });
+
+    testWidgets('shows nothing through a custom shape without points', (
+      tester,
+    ) async {
+      final image = renderShapeMaskMatte(
+        const LayerShapeMask(shape: LayerShapeMaskShape.custom),
+        Duration.zero,
+        width: 10,
+        height: 10,
+      );
+      addTearDown(image.dispose);
+
+      expect(await tester.runAsync(() => alphaAt(image, 5, 5)), 0);
+    });
+
     testWidgets('draws the mask as it is at the keyframe time', (tester) async {
       const moving = LayerShapeMask(
         shape: LayerShapeMaskShape.rectangle,

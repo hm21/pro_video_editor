@@ -13,7 +13,8 @@ enum class ShapeMaskShape(val wireName: String) {
     DIAMOND("diamond"),
     HEXAGON("hexagon"),
     SPEECH_BUBBLE("speechBubble"),
-    LINEAR("linear");
+    LINEAR("linear"),
+    CUSTOM("custom");
 
     companion object {
         /** The shape named [name], or an ellipse for a name this version does not know. */
@@ -33,10 +34,12 @@ enum class ShapeMaskShape(val wireName: String) {
  * @property rotation Clockwise turn around the centre, in radians
  * @property feather Softness of the edge, in fractions of the image's shorter
  *   side
- * @property cornerRadius Roundness of a rectangle's corners, from 0 to 1
+ * @property cornerRadius Roundness of a rectangle's or a custom shape's
+ *   corners, from 0 to 1
  * @property invert Whether the image shows outside the shape
  * @property mirrored Whether the shape is mirrored across its vertical centre
  *   line before it is turned
+ * @property points The corners of a custom shape, in fractions of its box
  */
 data class ShapeMaskState(
     val shape: ShapeMaskShape,
@@ -49,6 +52,7 @@ data class ShapeMaskState(
     val cornerRadius: Double,
     val invert: Boolean,
     val mirrored: Boolean,
+    val points: List<Pair<Double, Double>> = emptyList(),
 )
 
 /**
@@ -99,6 +103,7 @@ data class ShapeMaskConfig(
     val cornerRadius: Double = 0.0,
     val invert: Boolean = false,
     val mirrored: Boolean = false,
+    val points: List<Pair<Double, Double>> = emptyList(),
     val keyframes: List<ShapeMaskKeyframeConfig> = emptyList(),
 ) {
     /**
@@ -156,7 +161,8 @@ data class ShapeMaskConfig(
         rotation: Double,
         feather: Double,
     ) = ShapeMaskState(
-        shape, centerX, centerY, width, height, rotation, feather, cornerRadius, invert, mirrored
+        shape, centerX, centerY, width, height, rotation, feather, cornerRadius, invert, mirrored,
+        points
     )
 
     companion object {
@@ -175,11 +181,20 @@ data class ShapeMaskConfig(
                     .coerceIn(0.0, 1.0),
                 invert = map["invert"] == true,
                 mirrored = map["mirrored"] == true,
+                points = pointsFrom(map["points"]),
                 keyframes = (map["keyframes"] as? List<*>)
                     ?.mapNotNull { (it as? Map<*, *>)?.let(ShapeMaskKeyframeConfig::fromMap) }
                     ?.sortedBy { it.timeUs }
                     ?: emptyList(),
             )
         }
+
+        /** The points in [raw], one coordinate after the other. */
+        private fun pointsFrom(raw: Any?): List<Pair<Double, Double>> =
+            (raw as? List<*>).orEmpty()
+                .mapNotNull { (it as? Number)?.toDouble() }
+                .chunked(2)
+                .filter { it.size == 2 }
+                .map { (x, y) -> Pair(x, y) }
     }
 }

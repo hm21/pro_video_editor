@@ -132,6 +132,10 @@ internal class ShapeMaskPainter(
                 when (op) {
                     is MaskPathOp.MoveTo -> path.moveTo(op.x.toFloat(), op.y.toFloat())
                     is MaskPathOp.LineTo -> path.lineTo(op.x.toFloat(), op.y.toFloat())
+                    is MaskPathOp.QuadTo -> path.quadTo(
+                        op.x1.toFloat(), op.y1.toFloat(),
+                        op.x.toFloat(), op.y.toFloat(),
+                    )
                     is MaskPathOp.CubicTo -> path.cubicTo(
                         op.x1.toFloat(), op.y1.toFloat(),
                         op.x2.toFloat(), op.y2.toFloat(),

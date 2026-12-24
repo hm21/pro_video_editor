@@ -23,9 +23,10 @@ internal class ShapeMaskGeometryTest {
         height: Double = 0.5,
         feather: Double = 0.0,
         cornerRadius: Double = 0.0,
+        points: List<Pair<Double, Double>> = emptyList(),
     ) = ShapeMaskState(
         shape, centerX, centerY, width, height, 0.0, feather, cornerRadius,
-        invert = false, mirrored = false,
+        invert = false, mirrored = false, points = points,
     )
 
     @Test
@@ -103,6 +104,53 @@ internal class ShapeMaskGeometryTest {
         )
         // The tail reaches the bottom of the box.
         assertTrue(ops.contains(MaskPathOp.LineTo(24.0, 100.0)))
+    }
+
+    private val triangle = listOf(Pair(0.0, 0.0), Pair(1.0, 0.0), Pair(1.0, 1.0))
+
+    @Test
+    fun `a custom shape runs from point to point in its box`() {
+        val outline = ShapeMaskGeometry.outline(
+            state(ShapeMaskShape.CUSTOM, points = triangle), 200, 400
+        )
+
+        assertEquals(
+            MaskOutline.Ops(
+                listOf(
+                    MaskPathOp.MoveTo(50.0, 100.0),
+                    MaskPathOp.LineTo(150.0, 100.0),
+                    MaskPathOp.LineTo(150.0, 300.0),
+                    MaskPathOp.Close,
+                )
+            ),
+            outline,
+        )
+    }
+
+    @Test
+    fun `a fully round custom shape is one curve through the middle of its edges`() {
+        val ops = ShapeMaskGeometry.custom(triangle, 1.0, MaskRect(0.0, 0.0, 100.0, 100.0))
+
+        assertEquals(
+            listOf(
+                MaskPathOp.MoveTo(50.0, 50.0),
+                MaskPathOp.QuadTo(0.0, 0.0, 50.0, 0.0),
+                MaskPathOp.LineTo(50.0, 0.0),
+                MaskPathOp.QuadTo(100.0, 0.0, 100.0, 50.0),
+                MaskPathOp.LineTo(100.0, 50.0),
+                MaskPathOp.QuadTo(100.0, 100.0, 50.0, 50.0),
+                MaskPathOp.Close,
+            ),
+            ops,
+        )
+    }
+
+    @Test
+    fun `a custom shape of fewer than three points has no outline`() {
+        val box = MaskRect(0.0, 0.0, 100.0, 100.0)
+
+        assertEquals(emptyList(), ShapeMaskGeometry.custom(triangle.take(2), 0.0, box))
+        assertEquals(emptyList(), ShapeMaskGeometry.custom(emptyList(), 1.0, box))
     }
 
     @Test

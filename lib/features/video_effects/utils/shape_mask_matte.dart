@@ -229,6 +229,8 @@ Path _outline(LayerShapeMask mask, Rect rect) {
       return _speechBubble(rect);
     case LayerShapeMaskShape.linear:
       return Path()..addRect(rect);
+    case LayerShapeMaskShape.custom:
+      return _customOutline(mask.points, mask.cornerRadius, rect);
   }
 }
 
@@ -265,6 +267,37 @@ Path _polygon(List<Offset> corners, Rect rect) => Path()
         rect.top + corner.dy * rect.height,
       ),
   ], true);
+
+/// The closed outline through [points], in fractions of [rect], each corner
+/// rounded by [roundness], from 0 to 1: cut off that far to the middle of the
+/// edges on either side of it and bridged with a quadratic curve that bends
+/// towards it.
+Path _customOutline(List<Offset> points, double roundness, Rect rect) {
+  if (points.length < 3) return Path();
+  if (roundness <= 0) return _polygon(points, rect);
+  final corners = [
+    for (final point in points)
+      Offset(
+        rect.left + point.dx * rect.width,
+        rect.top + point.dy * rect.height,
+      ),
+  ];
+  final path = Path();
+  for (var i = 0; i < corners.length; i++) {
+    final corner = corners[i];
+    final previous = corners[(i - 1 + corners.length) % corners.length];
+    final next = corners[(i + 1) % corners.length];
+    final from = Offset.lerp(corner, previous, roundness / 2)!;
+    final to = Offset.lerp(corner, next, roundness / 2)!;
+    if (i == 0) {
+      path.moveTo(from.dx, from.dy);
+    } else {
+      path.lineTo(from.dx, from.dy);
+    }
+    path.quadraticBezierTo(corner.dx, corner.dy, to.dx, to.dy);
+  }
+  return path..close();
+}
 
 /// The Material Design heart (24 dp `favorite` icon), fitted to [rect].
 Path _heart(Rect rect) {

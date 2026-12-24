@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -103,6 +104,36 @@ void main() {
       expect(copy.invert, isFalse);
       expect(copy.keyframes, isEmpty);
       expect(copy.copyWith(invert: true, keyframes: keyframes), mask);
+    });
+
+    group('of a custom shape', () {
+      const custom = LayerShapeMask(
+        shape: LayerShapeMaskShape.custom,
+        points: [Offset(0, 0), Offset(1, 0.5), Offset(0, 1)],
+      );
+
+      test('writes its points one coordinate after the other', () {
+        expect(custom.toMap()['points'], [0.0, 0.0, 1.0, 0.5, 0.0, 1.0]);
+        expect(mask.toMap(), isNot(contains('points')));
+      });
+
+      test('reads them back, through JSON too', () {
+        final json = jsonDecode(jsonEncode(custom.toMap()));
+
+        expect(LayerShapeMask.fromMap(custom.toMap()), custom);
+        expect(LayerShapeMask.fromMap(json as Map<String, dynamic>), custom);
+      });
+
+      test('its points take part in equality and survive copyWith', () {
+        final moved = custom.copyWith(points: const [Offset(0.5, 0.5)]);
+
+        expect(moved, isNot(custom));
+        expect(custom.copyWith(feather: 0).points, custom.points);
+        expect(
+          moved.copyWith(points: List.of(custom.points)).hashCode,
+          custom.hashCode,
+        );
+      });
     });
 
     test('keyframes take part in equality', () {

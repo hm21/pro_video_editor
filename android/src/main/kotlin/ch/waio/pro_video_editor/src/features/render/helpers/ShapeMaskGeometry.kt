@@ -18,6 +18,7 @@ internal data class MaskRect(val left: Double, val top: Double, val right: Doubl
 internal sealed class MaskPathOp {
     data class MoveTo(val x: Double, val y: Double) : MaskPathOp()
     data class LineTo(val x: Double, val y: Double) : MaskPathOp()
+    data class QuadTo(val x1: Double, val y1: Double, val x: Double, val y: Double) : MaskPathOp()
     data class CubicTo(
         val x1: Double, val y1: Double,
         val x2: Double, val y2: Double,
@@ -119,6 +120,7 @@ internal object ShapeMaskGeometry {
             ShapeMaskShape.HEXAGON -> MaskOutline.Ops(polygon(UNIT_HEXAGON, rect))
             ShapeMaskShape.SPEECH_BUBBLE -> MaskOutline.Ops(speechBubble(rect))
             ShapeMaskShape.LINEAR -> MaskOutline.Ops(polygon(UNIT_SQUARE, rect))
+            ShapeMaskShape.CUSTOM -> MaskOutline.Ops(custom(state.points, state.cornerRadius, rect))
         }
     }
 
@@ -160,6 +162,37 @@ internal object ShapeMaskGeometry {
             val px = rect.left + x * rect.width
             val py = rect.top + y * rect.height
             ops += if (i == 0) MaskPathOp.MoveTo(px, py) else MaskPathOp.LineTo(px, py)
+        }
+        ops += MaskPathOp.Close
+        return ops
+    }
+
+    /**
+     * The closed outline through [points], in fractions of [rect], each corner
+     * rounded by [roundness], from 0 to 1: cut off that far to the middle of
+     * the edges on either side of it and bridged with a quadratic curve that
+     * bends towards it. Fewer than three points make no outline.
+     */
+    fun custom(
+        points: List<Pair<Double, Double>>,
+        roundness: Double,
+        rect: MaskRect,
+    ): List<MaskPathOp> {
+        if (points.size < 3) return emptyList()
+        if (roundness <= 0) return polygon(points, rect)
+        val corners = points.map { (x, y) ->
+            Pair(rect.left + x * rect.width, rect.top + y * rect.height)
+        }
+        fun towards(from: Pair<Double, Double>, to: Pair<Double, Double>) = Pair(
+            from.first + (to.first - from.first) * roundness / 2,
+            from.second + (to.second - from.second) * roundness / 2,
+        )
+        val ops = mutableListOf<MaskPathOp>()
+        corners.forEachIndexed { i, corner ->
+            val (fromX, fromY) = towards(corner, corners[(i - 1 + corners.size) % corners.size])
+            val (toX, toY) = towards(corner, corners[(i + 1) % corners.size])
+            ops += if (i == 0) MaskPathOp.MoveTo(fromX, fromY) else MaskPathOp.LineTo(fromX, fromY)
+            ops += MaskPathOp.QuadTo(corner.first, corner.second, toX, toY)
         }
         ops += MaskPathOp.Close
         return ops
