@@ -17,6 +17,24 @@ let audioVisualizerCircleInnerRadius = 0.5
 /// How much of its share of the ring a bar fills; Dart
 /// `audioVisualizerCircleBarFill`.
 let audioVisualizerCircleBarFill = 0.6
+/// How many blocks a full stack holds; Dart `audioVisualizerBlockRows`.
+let audioVisualizerBlockRows = 12
+/// How much of its row a block fills; Dart `audioVisualizerBlockRowFill`.
+let audioVisualizerBlockRowFill = 0.7
+/// A block's corner radius against its shorter side; Dart
+/// `audioVisualizerBlockCornerRadius`.
+let audioVisualizerBlockCornerRadius = 0.2
+/// A silent blob's radius against the box's circle; Dart
+/// `audioVisualizerBlobRestRadius`.
+let audioVisualizerBlobRestRadius = 0.5
+/// How far one band moves a blob's edge; Dart `audioVisualizerBlobBulge`.
+let audioVisualizerBlobBulge = 0.6
+/// How many bands' worth of bulge a blob shares; Dart
+/// `audioVisualizerBlobBulgeBands`.
+let audioVisualizerBlobBulgeBands = 8.0
+/// The fewest points a blob is drawn through; Dart
+/// `audioVisualizerBlobMinPoints`.
+let audioVisualizerBlobMinPoints = 6
 
 /// `level` held to 0–1, with NaN counted as silent, as the Dart
 /// `audioVisualizerUnitLevel` reads it.
@@ -38,11 +56,12 @@ struct AudioVisualizerBar: Equatable {
   var rotation: Double = 0
 }
 
-/// The shapes one set of levels fills: `bars`, or the closed outline `wave` —
-/// a start point followed by cubic Bézier curves of six values each.
+/// The shapes one set of levels fills: `bars`, or the closed `outline` of a
+/// wave or a blob — a start point followed by cubic Bézier curves of six
+/// values each.
 struct AudioVisualizerShapes {
   var bars: [AudioVisualizerBar] = []
-  var wave: [Double]? = nil
+  var outline: [Double]? = nil
 }
 
 /// The shapes `style` draws for `levels`, one per band from 0 to 1, in a box
@@ -94,7 +113,30 @@ func audioVisualizerShapes(
           rotation: 2 * Double.pi * (Double(bar) + 0.5) / Double(bars))
       })
   case .wave:
-    return AudioVisualizerShapes(wave: audioVisualizerWaveOutline(width, height, levels))
+    return AudioVisualizerShapes(outline: audioVisualizerWaveOutline(width, height, levels))
+  case .blocks:
+    let slot = width / Double(count)
+    let blockWidth = slot * (barFill ?? audioVisualizerBarFill)
+    let row = height / Double(audioVisualizerBlockRows)
+    let blockHeight = row * audioVisualizerBlockRowFill
+    let radius = min(blockWidth, blockHeight) * audioVisualizerBlockCornerRadius
+    return AudioVisualizerShapes(
+      bars: (0..<count).flatMap { band -> [AudioVisualizerBar] in
+        let left = Double(band) * slot
+        // A silent band keeps its lowest block.
+        let blocks = max(1, Int((level(band) * Double(audioVisualizerBlockRows)).rounded()))
+        return (0..<blocks).map { block in
+          let floor = height - Double(block) * row
+          return AudioVisualizerBar(
+            left: left + (slot - blockWidth) / 2,
+            top: floor - (row + blockHeight) / 2,
+            right: left + (slot + blockWidth) / 2,
+            bottom: floor - (row - blockHeight) / 2,
+            radius: radius)
+        }
+      })
+  case .blob:
+    return AudioVisualizerShapes(outline: audioVisualizerBlobOutline(width, height, levels))
   }
 }
 
@@ -142,6 +184,64 @@ private func audioVisualizerWaveOutline(
   for i in stride(from: last - 1, through: 0, by: -1) {
     let (c1x, c1a, c2x, c2a) = controls(i)
     outline += [c2x, middle + c2a, c1x, middle + c1a, xs[i], middle + amplitudes[i]]
+  }
+  return outline
+}
+
+/// The outline of a blob: a closed Catmull-Rom curve around the middle of the
+/// box, clockwise from the top through one point per band.
+private func audioVisualizerBlobOutline(
+  _ width: Double, _ height: Double, _ levels: [Float]
+) -> [Double] {
+  let count = levels.count
+  let points = max(count, audioVisualizerBlobMinPoints)
+  let radius = min(width, height) / 2
+  // How far a control point lies from its point on a circle of radius 1, so
+  // that points of one loudness draw a round circle, and the radius that keeps
+  // the control points of a full circle inside the box.
+  let handle = 4.0 / 3 * tan(Double.pi / Double(2 * points))
+  let pull = handle / (2 * sin(2 * Double.pi / Double(points)))
+  let fullRadius = radius / (1 + handle * handle).squareRoot()
+  let bulge = min(audioVisualizerBlobBulge, audioVisualizerBlobBulgeBands / Double(count))
+  let mean = levels.reduce(0.0) { $0 + audioVisualizerUnitLevel($1) } / Double(count)
+
+  // Each point from the middle of the box. A band of the lower half of the
+  // bands sits next to one of the upper half, so a loud bass bulges the blob
+  // all around instead of on one side.
+  var xs = [Double](repeating: 0, count: points)
+  var ys = [Double](repeating: 0, count: points)
+  for i in 0..<points {
+    let at = i % count
+    let band = at % 2 == 0 ? at / 2 : (count + 1) / 2 + at / 2
+    let level = mean + bulge * (audioVisualizerUnitLevel(levels[band]) - mean)
+    let reach =
+      fullRadius * (audioVisualizerBlobRestRadius + (1 - audioVisualizerBlobRestRadius) * level)
+    let angle = 2 * Double.pi * Double(i) / Double(points)
+    xs[i] = reach * sin(angle)
+    ys[i] = -reach * cos(angle)
+  }
+
+  let middleX = width / 2
+  let middleY = height / 2
+  // The control point `by` along the line between the neighbours of point
+  // `i`, kept inside the circle so the curve cannot leave the box.
+  func control(_ i: Int, _ by: Double) -> [Double] {
+    let before = (i + points - 1) % points
+    let after = (i + 1) % points
+    let x = xs[i] + (xs[after] - xs[before]) * by
+    let y = ys[i] + (ys[after] - ys[before]) * by
+    let distance = (x * x + y * y).squareRoot()
+    let inside = distance > radius ? radius / distance : 1
+    return [middleX + x * inside, middleY + y * inside]
+  }
+
+  var outline: [Double] = [middleX + xs[0], middleY + ys[0]]
+  outline.reserveCapacity(2 + points * 6)
+  for i in 0..<points {
+    let next = (i + 1) % points
+    outline += control(i, pull)
+    outline += control(next, -pull)
+    outline += [middleX + xs[next], middleY + ys[next]]
   }
   return outline
 }
@@ -239,15 +339,15 @@ final class AudioVisualizerRenderer {
       context.fillPath()
       context.restoreGState()
     }
-    guard let wave = shapes.wave, wave.count >= 2 else { return }
+    guard let outline = shapes.outline, outline.count >= 2 else { return }
     let path = CGMutablePath()
-    path.move(to: CGPoint(x: wave[0], y: wave[1]))
+    path.move(to: CGPoint(x: outline[0], y: outline[1]))
     var i = 2
-    while i + 5 < wave.count {
+    while i + 5 < outline.count {
       path.addCurve(
-        to: CGPoint(x: wave[i + 4], y: wave[i + 5]),
-        control1: CGPoint(x: wave[i], y: wave[i + 1]),
-        control2: CGPoint(x: wave[i + 2], y: wave[i + 3]))
+        to: CGPoint(x: outline[i + 4], y: outline[i + 5]),
+        control1: CGPoint(x: outline[i], y: outline[i + 1]),
+        control2: CGPoint(x: outline[i + 2], y: outline[i + 3]))
       i += 6
     }
     path.closeSubpath()

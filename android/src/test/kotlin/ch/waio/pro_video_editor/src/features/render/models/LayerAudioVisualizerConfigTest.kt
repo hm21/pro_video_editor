@@ -56,6 +56,8 @@ internal class LayerAudioVisualizerConfigTest {
             "mirroredBars" to LayerAudioVisualizerConfig.Style.MIRRORED_BARS,
             "wave" to LayerAudioVisualizerConfig.Style.WAVE,
             "circle" to LayerAudioVisualizerConfig.Style.CIRCLE,
+            "blocks" to LayerAudioVisualizerConfig.Style.BLOCKS,
+            "blob" to LayerAudioVisualizerConfig.Style.BLOB,
         )) {
             assertEquals(
                 style,

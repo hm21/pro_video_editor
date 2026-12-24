@@ -732,7 +732,7 @@ data class KeyframeConfig(
  * @property keyframes The layer's placement over time, sorted by time; they
  *   replace [x], [y] and [rotation], scale the size around its center and set
  *   the opacity (empty = the layer stays where [x] and [y] put it)
- * @property audioVisualizer Draws bars or a wave that move with the sound in
+ * @property audioVisualizer Draws bars or a shape that move with the sound in
  *   the layer's box instead of [image], which is then not read (null = draw
  *   the image)
  * @property blendMode How the layer combines with the picture beneath it; see

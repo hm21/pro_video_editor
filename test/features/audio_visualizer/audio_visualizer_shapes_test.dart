@@ -36,7 +36,7 @@ void main() {
         levels: const [0, 0.5, 1, 0.2],
       );
 
-      expect(shapes.wave, isNull);
+      expect(shapes.outline, isNull);
       expect(shapes.bars, [
         bar(3.75, 32.5, 21.25, 50, 8.75),
         bar(28.75, 25, 46.25, 50, 8.75),
@@ -132,6 +132,7 @@ void main() {
       for (final style in [
         AudioVisualizerStyle.bars,
         AudioVisualizerStyle.circle,
+        AudioVisualizerStyle.blocks,
       ]) {
         final own = audioVisualizerShapes(
           style: style,
@@ -219,7 +220,7 @@ void main() {
       );
 
       expect(shapes.bars, isEmpty);
-      expect(shapes.wave, [
+      expect(shapes.outline, [
         for (final value in const [
           0, 10, //
           1.6666666667, 9.1666666667, 5, 6.6666666667, 10, 5,
@@ -239,12 +240,152 @@ void main() {
         width: 10,
         height: 100,
         levels: const [0],
-      ).wave!;
+      ).outline!;
 
       // The point of the band, on the top and on the bottom.
       expect(wave[6], 5);
       expect(wave[7], closeTo(48, 1e-9));
       expect(wave[19], closeTo(52, 1e-9));
+    });
+
+    test('blocks stack up from the bottom, a silent band as one block', () {
+      final shapes = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blocks,
+        width: 120,
+        height: 60,
+        levels: const [0, 0.5, 1],
+      );
+
+      expect(shapes.outline, isNull);
+      expect(shapes.bars, hasLength(1 + 6 + 12));
+      expect(shapes.bars[0], bar(6, 55.75, 34, 59.25, 0.7));
+      expect(shapes.bars[1], bar(46, 55.75, 74, 59.25, 0.7));
+      expect(shapes.bars[6], bar(46, 30.75, 74, 34.25, 0.7));
+      expect(shapes.bars[18], bar(86, 0.75, 114, 4.25, 0.7));
+    });
+
+    test('a block fills the share of its slot it is given', () {
+      final shapes = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blocks,
+        width: 120,
+        height: 60,
+        levels: const [0],
+        barFill: 0.5,
+      );
+
+      expect(shapes.bars, [bar(30, 55.75, 90, 59.25, 0.7)]);
+    });
+
+    test('a blob bulges where a band is louder than the rest', () {
+      final shapes = audioVisualizerShapes(
+        style: AudioVisualizerStyle.blob,
+        width: 200,
+        height: 100,
+        levels: const [1, 0],
+      );
+
+      expect(shapes.bars, isEmpty);
+      expect(shapes.outline, [
+        for (final value in const [
+          100.0000000000, 7.6232616094, //
+          110.0931669597,
+          7.6232616094,
+          116.8963460975,
+          22.7630120489,
+          124.4662213172,
+          35.8744205365,
+          132.0360965370,
+          48.9858290240,
+          141.7459154557,
+          62.4474302036,
+          136.6993319758,
+          71.1883691953,
+          131.6527484960,
+          79.9293081870,
+          115.1397504395,
+          78.2511589271,
+          100.0000000000,
+          78.2511589271,
+          84.8602495605,
+          78.2511589271,
+          68.3472515040,
+          79.9293081870,
+          63.3006680242,
+          71.1883691953,
+          58.2540845443,
+          62.4474302036,
+          67.9639034630,
+          48.9858290240,
+          75.5337786828,
+          35.8744205365,
+          83.1036539025,
+          22.7630120489,
+          89.9068330403,
+          7.6232616094,
+          100.0000000000,
+          7.6232616094,
+        ])
+          closeTo(value, 1e-9),
+      ]);
+    });
+
+    test('a blob of one loudness is a round circle that fits the box', () {
+      for (final (level, radius) in [(0.0, 25.0), (1.0, 50.0)]) {
+        for (final bands in [1, 6, 12, 48]) {
+          final outline = audioVisualizerShapes(
+            style: AudioVisualizerStyle.blob,
+            width: 100,
+            height: 100,
+            levels: List.filled(bands, level),
+          ).outline!;
+          final distances = [
+            for (var i = 0; i < outline.length; i += 6)
+              // Each point, and the middle of the curve that starts there.
+              for (final (x, y) in [
+                (outline[i], outline[i + 1]),
+                if (i + 7 < outline.length)
+                  (
+                    (outline[i] +
+                            3 * (outline[i + 2] + outline[i + 4]) +
+                            outline[i + 6]) /
+                        8,
+                    (outline[i + 1] +
+                            3 * (outline[i + 3] + outline[i + 5]) +
+                            outline[i + 7]) /
+                        8,
+                  ),
+              ])
+                math.sqrt(math.pow(x - 50, 2) + math.pow(y - 50, 2)),
+          ];
+
+          final reason = '$bands bands at $level';
+          final smallest = distances.reduce(math.min);
+          final largest = distances.reduce(math.max);
+          expect(largest - smallest, lessThan(0.05), reason: reason);
+          expect(largest, lessThanOrEqualTo(radius), reason: reason);
+          expect(smallest, greaterThan(radius * 0.93), reason: reason);
+        }
+      }
+    });
+
+    test('a blob never leaves its box', () {
+      final random = math.Random(7);
+      for (var round = 0; round < 200; round++) {
+        final outline = audioVisualizerShapes(
+          style: AudioVisualizerStyle.blob,
+          width: 100,
+          height: 60,
+          levels: [
+            for (var band = 0; band < 6 + round % 43; band++)
+              random.nextBool() ? 1 : random.nextDouble(),
+          ],
+        ).outline!;
+        // A curve stays within its control points.
+        for (var i = 0; i < outline.length; i += 2) {
+          expect(outline[i], inInclusiveRange(20 - 1e-9, 80 + 1e-9));
+          expect(outline[i + 1], inInclusiveRange(-1e-9, 60 + 1e-9));
+        }
+      }
     });
 
     test('a NaN level counts as silent', () {
@@ -262,7 +403,7 @@ void main() {
           levels: const [double.nan, 1],
         );
         expect(broken.bars, silent.bars, reason: style.name);
-        expect(broken.wave, silent.wave, reason: style.name);
+        expect(broken.outline, silent.outline, reason: style.name);
       }
     });
 
@@ -275,7 +416,7 @@ void main() {
           levels: const [1],
         );
         expect(empty.bars, isEmpty);
-        expect(empty.wave, isNull);
+        expect(empty.outline, isNull);
         expect(
           audioVisualizerShapes(
             style: style,

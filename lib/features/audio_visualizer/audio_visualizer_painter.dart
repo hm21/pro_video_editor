@@ -86,17 +86,17 @@ class AudioVisualizerPainter extends CustomPainter {
         ..drawRRect(rect, paint)
         ..restore();
     }
-    final wave = shapes.wave;
-    if (wave != null) {
-      final path = Path()..moveTo(wave[0], wave[1]);
-      for (var i = 2; i + 5 < wave.length; i += 6) {
+    final outline = shapes.outline;
+    if (outline != null) {
+      final path = Path()..moveTo(outline[0], outline[1]);
+      for (var i = 2; i + 5 < outline.length; i += 6) {
         path.cubicTo(
-          wave[i],
-          wave[i + 1],
-          wave[i + 2],
-          wave[i + 3],
-          wave[i + 4],
-          wave[i + 5],
+          outline[i],
+          outline[i + 1],
+          outline[i + 2],
+          outline[i + 3],
+          outline[i + 4],
+          outline[i + 5],
         );
       }
       canvas.drawPath(path..close(), paint);

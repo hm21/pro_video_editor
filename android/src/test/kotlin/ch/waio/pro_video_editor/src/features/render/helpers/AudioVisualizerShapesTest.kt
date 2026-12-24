@@ -34,7 +34,7 @@ internal class AudioVisualizerShapesTest {
             Style.BARS, 100.0, 50.0, floatArrayOf(0f, 0.5f, 1f, 0.2f)
         )
 
-        assertNull(shapes.wave)
+        assertNull(shapes.outline)
         assertBars(
             listOf(
                 AudioVisualizerBar(3.75, 32.5, 21.25, 50.0, 8.75),
@@ -126,18 +126,61 @@ internal class AudioVisualizerShapesTest {
         )
 
         assertTrue(shapes.bars.isEmpty())
-        val wave = shapes.wave!!
+        val wave = shapes.outline!!
         assertEquals(expected.size, wave.size)
         for (i in expected.indices) assertEquals(expected[i], wave[i], 1e-9, "value $i")
     }
 
     @Test
     fun aSilentWaveKeepsAThinLine() {
-        val wave = audioVisualizerShapes(Style.WAVE, 10.0, 100.0, floatArrayOf(0f)).wave!!
+        val wave = audioVisualizerShapes(Style.WAVE, 10.0, 100.0, floatArrayOf(0f)).outline!!
 
         assertEquals(5.0, wave[6], 1e-9)
         assertEquals(48.0, wave[7], 1e-9)
         assertEquals(52.0, wave[19], 1e-9)
+    }
+
+    @Test
+    fun blocksStackUpFromTheBottomASilentBandAsOneBlock() {
+        val shapes = audioVisualizerShapes(Style.BLOCKS, 120.0, 60.0, floatArrayOf(0f, 0.5f, 1f))
+
+        assertNull(shapes.outline)
+        assertEquals(1 + 6 + 12, shapes.bars.size)
+        assertBars(
+            listOf(
+                AudioVisualizerBar(6.0, 55.75, 34.0, 59.25, 0.7),
+                AudioVisualizerBar(46.0, 55.75, 74.0, 59.25, 0.7),
+                AudioVisualizerBar(46.0, 30.75, 74.0, 34.25, 0.7),
+                AudioVisualizerBar(86.0, 0.75, 114.0, 4.25, 0.7),
+            ),
+            listOf(0, 1, 6, 18).map { shapes.bars[it] },
+        )
+    }
+
+    @Test
+    fun aBlockFillsTheShareOfItsSlotItIsGiven() {
+        val shapes = audioVisualizerShapes(Style.BLOCKS, 120.0, 60.0, floatArrayOf(0f), 0.5)
+
+        assertBars(listOf(AudioVisualizerBar(30.0, 55.75, 90.0, 59.25, 0.7)), shapes.bars)
+    }
+
+    @Test
+    fun aBlobBulgesWhereABandIsLouderThanTheRest() {
+        val shapes = audioVisualizerShapes(Style.BLOB, 200.0, 100.0, floatArrayOf(1f, 0f))
+        val expected = doubleArrayOf(
+            100.0000000000, 7.6232616094,
+            110.0931669597, 7.6232616094, 116.8963460975, 22.7630120489, 124.4662213172, 35.8744205365,
+            132.0360965370, 48.9858290240, 141.7459154557, 62.4474302036, 136.6993319758, 71.1883691953,
+            131.6527484960, 79.9293081870, 115.1397504395, 78.2511589271, 100.0000000000, 78.2511589271,
+            84.8602495605, 78.2511589271, 68.3472515040, 79.9293081870, 63.3006680242, 71.1883691953,
+            58.2540845443, 62.4474302036, 67.9639034630, 48.9858290240, 75.5337786828, 35.8744205365,
+            83.1036539025, 22.7630120489, 89.9068330403, 7.6232616094, 100.0000000000, 7.6232616094,
+        )
+
+        assertTrue(shapes.bars.isEmpty())
+        val outline = shapes.outline!!
+        assertEquals(expected.size, outline.size)
+        for (i in expected.indices) assertEquals(expected[i], outline[i], 1e-9, "value $i")
     }
 
     @Test
@@ -146,7 +189,7 @@ internal class AudioVisualizerShapesTest {
             val silent = audioVisualizerShapes(style, 100.0, 50.0, floatArrayOf(0f, 1f))
             val broken = audioVisualizerShapes(style, 100.0, 50.0, floatArrayOf(Float.NaN, 1f))
             assertBars(silent.bars, broken.bars)
-            assertContentEquals(silent.wave, broken.wave, "$style")
+            assertContentEquals(silent.outline, broken.outline, "$style")
         }
     }
 
@@ -155,7 +198,7 @@ internal class AudioVisualizerShapesTest {
         for (style in Style.values()) {
             val empty = audioVisualizerShapes(style, 0.0, 10.0, floatArrayOf(1f))
             assertTrue(empty.bars.isEmpty())
-            assertNull(empty.wave)
+            assertNull(empty.outline)
             assertTrue(audioVisualizerShapes(style, 10.0, 10.0, FloatArray(0)).bars.isEmpty())
         }
     }
