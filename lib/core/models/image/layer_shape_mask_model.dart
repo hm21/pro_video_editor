@@ -194,10 +194,10 @@ class LayerShapeMask {
   ///
   /// When not empty, the keyframes set the [center], [size], [rotation] and
   /// [feather] on every frame, and the mask's own values do not apply; the
-  /// shape, its [points] and corners, [invert] and [mirrored] stay. Their times are on the
-  /// layer's keyframe timeline: the timeline of its start and end time, or
-  /// its keyframe clock when it has one (see [KeyframeClockPoint]). They need
-  /// not be in order.
+  /// shape, its [points] and corners, [invert] and [mirrored] stay. Their
+  /// times are on the layer's keyframe timeline: the timeline of its start and
+  /// end time, or its keyframe clock when it has one (see
+  /// [KeyframeClockPoint]). They need not be in order.
   final List<LayerShapeMaskKeyframe> keyframes;
 
   /// Converts this mask to a map, as the native renderers read it.
@@ -295,7 +295,8 @@ class LayerShapeMask {
   String toString() =>
       'LayerShapeMask(shape: ${shape.name}, center: $center, size: $size, '
       'rotation: $rotation, feather: $feather, cornerRadius: $cornerRadius, '
-      'points: $points, invert: $invert, mirrored: $mirrored, keyframes: $keyframes)';
+      'points: $points, invert: $invert, mirrored: $mirrored, '
+      'keyframes: $keyframes)';
 }
 
 /// Where a [LayerShapeMask]'s shape is, how big it is, how far it is turned
