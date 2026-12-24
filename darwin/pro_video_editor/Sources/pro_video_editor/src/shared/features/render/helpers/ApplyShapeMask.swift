@@ -195,6 +195,8 @@ func shapeMaskOutline(_ state: ShapeMaskState, width: Int, height: Int) -> CGPat
     addSpeechBubble(to: path, in: rect)
   case .linear:
     path.addRect(rect)
+  case .custom:
+    addCustomOutline(state.points, roundness: state.cornerRadius, to: path, in: rect)
   }
 
   var place = CGAffineTransform(translationX: center.x, y: center.y)
@@ -228,6 +230,35 @@ private func addPolygon(_ corners: [(Double, Double)], to path: CGMutablePath, i
     between: corners.map {
       CGPoint(x: rect.minX + $0.0 * rect.width, y: rect.minY + $0.1 * rect.height)
     })
+  path.closeSubpath()
+}
+
+/// The closed outline through [points], in fractions of [rect], each corner
+/// rounded by [roundness], from 0 to 1: cut off that far to the middle of the
+/// edges on either side of it and bridged with a quadratic curve that bends
+/// towards it. Fewer than three points make no outline.
+private func addCustomOutline(
+  _ points: [CGPoint], roundness: Double, to path: CGMutablePath, in rect: CGRect
+) {
+  guard points.count >= 3 else { return }
+  let corners = points.map {
+    CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height)
+  }
+  guard roundness > 0 else {
+    path.addLines(between: corners)
+    path.closeSubpath()
+    return
+  }
+  func towards(_ from: CGPoint, _ to: CGPoint) -> CGPoint {
+    CGPoint(
+      x: from.x + (to.x - from.x) * roundness / 2, y: from.y + (to.y - from.y) * roundness / 2)
+  }
+  for (i, corner) in corners.enumerated() {
+    let start = towards(corner, corners[(i - 1 + corners.count) % corners.count])
+    let end = towards(corner, corners[(i + 1) % corners.count])
+    if i == 0 { path.move(to: start) } else { path.addLine(to: start) }
+    path.addQuadCurve(to: end, control: corner)
+  }
   path.closeSubpath()
 }
 

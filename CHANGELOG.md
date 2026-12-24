@@ -1,3 +1,6 @@
+## 2.67.0
+- **FEAT**(android, iOS, macOS): `LayerShapeMaskShape.custom` masks with a shape of its own: the closed outline through `LayerShapeMask.points`, its corners rounded by `cornerRadius` from straight edges to one smooth curve. It works wherever a `LayerShapeMask` does, on image layers, video layers and effects, with softness, inversion and keyframes, and `VideoEffectPreview` draws it as the export does. A `switch` over `LayerShapeMaskShape` has to handle the new value, and a picker built from `LayerShapeMaskShape.values` has to give it points or leave it out: without at least three points it shows nothing.
+
 ## 2.66.0
 - **FEAT**(android, iOS, macOS): Two new styles for `ImageLayer.audioVisualizer`. `AudioVisualizerStyle.blocks` stacks blocks per band, like the lights of a hi-fi equalizer; `barFill` sets how wide they are. `AudioVisualizerStyle.blob` is a filled round shape that swells with all bands together and bulges where one is louder than the rest. `AudioVisualizerPainter` draws both in an editor preview. A `switch` over `AudioVisualizerStyle` has to handle the new values.
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The shapes of the Dart `LayerShapeMaskShape`, by their wire names.
@@ -11,6 +12,7 @@ enum ShapeMaskShape: String, Sendable {
   case hexagon
   case speechBubble
   case linear
+  case custom
 
   /// The shape named [name], or an ellipse for a name this version does not
   /// know.
@@ -33,13 +35,15 @@ struct ShapeMaskState: Sendable, Equatable {
   let rotation: Double
   /// Softness of the edge, in fractions of the image's shorter side.
   let feather: Double
-  /// Roundness of a rectangle's corners, from 0 to 1.
+  /// Roundness of a rectangle's or a custom shape's corners, from 0 to 1.
   let cornerRadius: Double
   /// Whether the image shows outside the shape.
   let invert: Bool
   /// Whether the shape is mirrored across its vertical centre line before it
   /// is turned.
   let mirrored: Bool
+  /// The corners of a custom shape, in fractions of its box.
+  var points: [CGPoint] = []
 }
 
 /// The mask's centre, size, turn and softness at one point of the layer's
@@ -81,6 +85,8 @@ struct ShapeMaskConfig: Sendable, Equatable {
   var cornerRadius: Double = 0
   var invert: Bool = false
   var mirrored: Bool = false
+  /// The corners of a custom shape, in fractions of its box.
+  var points: [CGPoint] = []
   /// How the mask changes over time, sorted by time and on the layer's
   /// keyframe timeline.
   var keyframes: [ShapeMaskKeyframeConfig] = []
@@ -138,7 +144,7 @@ struct ShapeMaskConfig: Sendable, Equatable {
     ShapeMaskState(
       shape: shape, centerX: centerX, centerY: centerY, width: width, height: height,
       rotation: rotation, feather: feather, cornerRadius: cornerRadius, invert: invert,
-      mirrored: mirrored)
+      mirrored: mirrored, points: points)
   }
 
   /// The mask in [raw], a map written by the Dart `LayerShapeMask.toMap`, or
@@ -159,6 +165,15 @@ struct ShapeMaskConfig: Sendable, Equatable {
       cornerRadius: min(1, max(0, (args["cornerRadius"] as? NSNumber)?.doubleValue ?? 0)),
       invert: args["invert"] as? Bool ?? false,
       mirrored: args["mirrored"] as? Bool ?? false,
+      points: points(args["points"]),
       keyframes: keyframes)
+  }
+
+  /// The points in [raw], one coordinate after the other.
+  private static func points(_ raw: Any?) -> [CGPoint] {
+    let values = ((raw as? [Any]) ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+    return stride(from: 0, to: values.count - 1, by: 2).map {
+      CGPoint(x: values[$0], y: values[$0 + 1])
+    }
   }
 }

@@ -53,6 +53,19 @@ internal class ShapeMaskConfigTest {
     }
 
     @Test
+    fun `reads the points of a custom shape and keeps them at every time`() {
+        val mask = ShapeMaskConfig.from(
+            wire + mapOf("shape" to "custom", "points" to listOf(0.0, 0.25, 1, 0.5, 0.5, 1.0, 0.7))
+        )!!
+        val points = listOf(Pair(0.0, 0.25), Pair(1.0, 0.5), Pair(0.5, 1.0))
+
+        assertEquals(ShapeMaskShape.CUSTOM, mask.shape)
+        assertEquals(points, mask.points)
+        assertEquals(points, mask.stateAt(2_000_000L).points)
+        assertEquals(emptyList(), ShapeMaskConfig.from(wire)!!.points)
+    }
+
+    @Test
     fun `is null without a map and falls back to an ellipse for an unknown shape`() {
         assertNull(ShapeMaskConfig.from(null))
         val mask = ShapeMaskConfig.from(

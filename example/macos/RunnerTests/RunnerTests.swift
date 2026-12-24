@@ -5543,6 +5543,69 @@ final class ShapeMaskTests: XCTestCase {
     XCTAssertEqual(alpha(mirrored, 20, 88), 0)
   }
 
+  /// An arrow head pointing right, its notch in the middle of its left side.
+  private let arrow = [0.0, 0.0, 1.0, 0.5, 0.0, 1.0, 0.4, 0.5]
+
+  private func custom(
+    _ points: [Double], size: Double = 1, cornerRadius: Double = 0, mirrored: Bool = false
+  ) throws -> CIImage {
+    let mask = try XCTUnwrap(
+      ShapeMaskConfig.from([
+        "shape": "custom", "width": size, "height": size, "points": points,
+        "cornerRadius": cornerRadius, "mirrored": mirrored,
+      ]))
+    return drawShapeMask(mask.state(atUs: 0), width: 100, height: 100)
+  }
+
+  func testACustomShapeRunsThroughItsPoints() throws {
+    let upright = try custom(arrow)
+    let mirrored = try custom(arrow, mirrored: true)
+
+    XCTAssertEqual(alpha(upright, 60, 50), 255)
+    XCTAssertEqual(alpha(upright, 15, 50), 0)
+    XCTAssertEqual(alpha(upright, 90, 10), 0)
+    XCTAssertEqual(alpha(mirrored, 40, 50), 255)
+    XCTAssertEqual(alpha(mirrored, 85, 50), 0)
+  }
+
+  func testACustomShapeRoundsItsCornersIntoOneCurve() throws {
+    let square = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
+
+    XCTAssertEqual(alpha(try custom(square), 4, 4), 255)
+    let round = try custom(square, cornerRadius: 1)
+    XCTAssertEqual(alpha(round, 4, 4), 0)
+    // The curve touches the middle of every edge.
+    XCTAssertEqual(alpha(round, 50, 2), 255)
+    XCTAssertEqual(alpha(round, 2, 50), 255)
+  }
+
+  func testACustomShapeRoundsItsCornersPartOfTheWayInItsBox() throws {
+    // A square from 25 to 75 on both axes. At 0.4 the corner is cut 10 px
+    // along each edge, and the curve passes 2.5 px from both of them.
+    let square = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
+    let round = try custom(square, size: 0.5, cornerRadius: 0.4)
+
+    XCTAssertEqual(alpha(round, 25, 25), 0)
+    // A straight cut or a rounder corner would leave this out.
+    XCTAssertEqual(alpha(round, 28, 28), 255)
+  }
+
+  func testAStarDrawnInOneLineShowsItsMiddle() throws {
+    let star = [0.5, 0.0, 0.8, 0.9, 0.0, 0.35, 1.0, 0.35, 0.2, 0.9]
+
+    for cornerRadius in [0.0, 0.3] {
+      let image = try custom(star, cornerRadius: cornerRadius)
+      XCTAssertEqual(alpha(image, 50, 50), 255, "corners \(cornerRadius)")
+      XCTAssertEqual(alpha(image, 50, 90), 0)
+    }
+  }
+
+  func testACustomShapeOfFewerThanThreePointsShowsNothing() throws {
+    XCTAssertEqual(alpha(try custom([]), 50, 50), 0)
+    // The last coordinate has no partner, which leaves two points.
+    XCTAssertEqual(alpha(try custom([0, 0, 1, 1, 0.5]), 50, 50), 0)
+  }
+
   func testTheRendererDrawsAStillMaskOnce() {
     let renderer = ShapeMaskRenderer(
       config: ShapeMaskConfig(

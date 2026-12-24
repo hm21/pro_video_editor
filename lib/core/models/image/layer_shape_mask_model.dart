@@ -9,8 +9,8 @@ import 'layer_animation_model.dart';
 
 /// The shape a [LayerShapeMask] lets its layer show through.
 ///
-/// Every shape but [linear] fills the mask's box, the rectangle that
-/// [LayerShapeMask.center] and [LayerShapeMask.size] describe before
+/// Every shape but [linear] and [custom] fills the mask's box, the rectangle
+/// that [LayerShapeMask.center] and [LayerShapeMask.size] describe before
 /// [LayerShapeMask.rotation] turns it. They are the shapes of the
 /// `LayerMaskShape` of the sister package `pro_image_editor`, so a mask drawn
 /// in its editor exports as it showed there.
@@ -47,6 +47,10 @@ enum LayerShapeMaskShape {
   /// [LayerShapeMask.rotation]. The layer shows above it while it is unturned;
   /// [LayerShapeMask.size] does not apply.
   linear,
+
+  /// A shape of its own: the closed outline through [LayerShapeMask.points],
+  /// its corners rounded by [LayerShapeMask.cornerRadius].
+  custom,
 }
 
 /// A shape a layer shows through, drawn by the renderer on every frame, so it
@@ -90,6 +94,7 @@ class LayerShapeMask {
     this.rotation = 0,
     this.feather = 0,
     this.cornerRadius = 0,
+    this.points = const [],
     this.invert = false,
     this.mirrored = false,
     this.keyframes = const [],
@@ -121,6 +126,7 @@ class LayerShapeMask {
       rotation: safeParseDouble(map['rotation']),
       feather: math.max(0.0, safeParseDouble(map['feather'])),
       cornerRadius: safeParseDouble(map['cornerRadius']).clamp(0.0, 1.0),
+      points: _pointsFrom(map['points']),
       invert: map['invert'] == true,
       mirrored: map['mirrored'] == true,
       keyframes: sortLayerShapeMaskKeyframes([
@@ -157,8 +163,31 @@ class LayerShapeMask {
   final double feather;
 
   /// How round the corners of a [LayerShapeMaskShape.rectangle] are, from `0`
-  /// (square) to `1` (a radius of half the shorter side of its box).
+  /// (square) to `1` (a radius of half the shorter side of its box), and those
+  /// of a [LayerShapeMaskShape.custom] shape, from `0` (straight edges from
+  /// point to point) to `1` (one smooth curve that touches the middle of every
+  /// edge).
   final double cornerRadius;
+
+  /// The corners of a [LayerShapeMaskShape.custom] shape, in the order its
+  /// outline runs through them, in fractions of the shape's box: `(0, 0)` is
+  /// the top-left corner of the box [size] describes and `(1, 1)` its
+  /// bottom-right one, before it is mirrored and turned.
+  ///
+  /// A point may lie outside the box, which only sets what the shape turns and
+  /// grows around. The outline is closed from the last point to the first, so
+  /// do not repeat the first one: a point on top of its neighbor stays a sharp
+  /// corner. Where the outline crosses itself, everything it goes around shows,
+  /// except where it does so as often one way as the other, which leaves a
+  /// hole. With fewer than three points there is no shape, so nothing shows, or
+  /// everything when the mask is [invert]ed.
+  ///
+  /// Pass a new list to change the points. A mask compares them by value, so
+  /// adding to a list that two masks share changes both, and a preview does
+  /// not see a difference. [copyWith] takes a copy.
+  ///
+  /// Not used by any other shape.
+  final List<Offset> points;
 
   /// Whether the layer shows outside the shape instead of inside it.
   final bool invert;
@@ -171,10 +200,10 @@ class LayerShapeMask {
   ///
   /// When not empty, the keyframes set the [center], [size], [rotation] and
   /// [feather] on every frame, and the mask's own values do not apply; the
-  /// shape, its corners, [invert] and [mirrored] stay. Their times are on the
-  /// layer's keyframe timeline: the timeline of its start and end time, or
-  /// its keyframe clock when it has one (see [KeyframeClockPoint]). They need
-  /// not be in order.
+  /// shape, its [points] and corners, [invert] and [mirrored] stay. Their
+  /// times are on the layer's keyframe timeline: the timeline of its start and
+  /// end time, or its keyframe clock when it has one (see
+  /// [KeyframeClockPoint]). They need not be in order.
   final List<LayerShapeMaskKeyframe> keyframes;
 
   /// Converts this mask to a map, as the native renderers read it.
@@ -187,12 +216,29 @@ class LayerShapeMask {
     'rotation': rotation,
     'feather': feather,
     'cornerRadius': cornerRadius,
+    if (points.isNotEmpty)
+      'points': [
+        for (final point in points) ...[point.dx, point.dy],
+      ],
     'invert': invert,
     'mirrored': mirrored,
     'keyframes': sortLayerShapeMaskKeyframes(
       keyframes,
     ).map((k) => k.toMap()).toList(),
   };
+
+  /// The points in [raw], written by [toMap] one coordinate after the other.
+  static List<Offset> _pointsFrom(Object? raw) {
+    if (raw is! List) return const [];
+    final values = [
+      for (final value in raw)
+        if (value is num) value.toDouble(),
+    ];
+    return [
+      for (var i = 0; i + 1 < values.length; i += 2)
+        Offset(values[i], values[i + 1]),
+    ];
+  }
 
   /// Creates a copy with the given fields replaced.
   LayerShapeMask copyWith({
@@ -202,6 +248,7 @@ class LayerShapeMask {
     double? rotation,
     double? feather,
     double? cornerRadius,
+    List<Offset>? points,
     bool? invert,
     bool? mirrored,
     List<LayerShapeMaskKeyframe>? keyframes,
@@ -213,6 +260,7 @@ class LayerShapeMask {
       rotation: rotation ?? this.rotation,
       feather: feather ?? this.feather,
       cornerRadius: cornerRadius ?? this.cornerRadius,
+      points: points == null ? this.points : List.unmodifiable(points),
       invert: invert ?? this.invert,
       mirrored: mirrored ?? this.mirrored,
       keyframes: keyframes ?? this.keyframes,
@@ -229,6 +277,7 @@ class LayerShapeMask {
         other.rotation == rotation &&
         other.feather == feather &&
         other.cornerRadius == cornerRadius &&
+        listEquals(other.points, points) &&
         other.invert == invert &&
         other.mirrored == mirrored &&
         listEquals(other.keyframes, keyframes);
@@ -242,6 +291,7 @@ class LayerShapeMask {
     rotation,
     feather,
     cornerRadius,
+    Object.hashAll(points),
     invert,
     mirrored,
     Object.hashAll(keyframes),
@@ -251,7 +301,8 @@ class LayerShapeMask {
   String toString() =>
       'LayerShapeMask(shape: ${shape.name}, center: $center, size: $size, '
       'rotation: $rotation, feather: $feather, cornerRadius: $cornerRadius, '
-      'invert: $invert, mirrored: $mirrored, keyframes: $keyframes)';
+      'points: $points, invert: $invert, mirrored: $mirrored, '
+      'keyframes: $keyframes)';
 }
 
 /// Where a [LayerShapeMask]'s shape is, how big it is, how far it is turned
