@@ -220,7 +220,7 @@ public struct LayerGlassConfig: Sendable, Equatable {
   }
 }
 
-/// Draws bars or a wave that move with the sound in an image layer's box
+/// Draws bars or a shape that move with the sound in an image layer's box
 /// instead of its image; see `LayerAudioVisualizer` on the Dart side.
 public struct LayerAudioVisualizerConfig: Sendable, Equatable {
   enum Style: Sendable {
@@ -228,6 +228,8 @@ public struct LayerAudioVisualizerConfig: Sendable, Equatable {
     case mirroredBars
     case wave
     case circle
+    case blocks
+    case blob
   }
 
   /// The defaults of the Dart `LayerAudioVisualizer`.
@@ -296,6 +298,8 @@ public struct LayerAudioVisualizerConfig: Sendable, Equatable {
     case "mirroredBars": style = .mirroredBars
     case "wave": style = .wave
     case "circle": style = .circle
+    case "blocks": style = .blocks
+    case "blob": style = .blob
     default: style = .bars
     }
     var framesPerSecond =
@@ -390,7 +394,7 @@ public struct ImageLayerConfig: Sendable {
   var keyframes: [KeyframeConfig] = []
   /// The clock `keyframes` are timed on; see `KeyframeClock`.
   var keyframeClock: KeyframeClock = .output
-  /// Draws bars or a wave that move with the sound in the layer's box instead
+  /// Draws bars or a shape that move with the sound in the layer's box instead
   /// of `image`, which is then not read. `nil` draws the image.
   var audioVisualizer: LayerAudioVisualizerConfig? = nil
   /// How the layer combines with the picture beneath it; see `blendLayer`.

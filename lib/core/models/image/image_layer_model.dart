@@ -320,7 +320,7 @@ class ImageLayer with TimeRangeMixin {
   /// **Default**: empty, which times [keyframes] on the video's timeline.
   final List<KeyframeClockPoint> keyframeClock;
 
-  /// Draws bars or a wave that move with the sound instead of [image], which
+  /// Draws bars or a shape that move with the sound instead of [image], which
   /// is then not read. See [LayerAudioVisualizer].
   ///
   /// The visualizer fills the layer's box: [size] at [offset], or the whole

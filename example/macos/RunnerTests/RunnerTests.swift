@@ -4307,6 +4307,10 @@ final class AudioVisualizerTests: XCTestCase {
     style: .bars, color: 0xFFFF_FFFF, bandCount: 2, levels: [0, 1, 1, 0],
     framesPerSecond: 10)
 
+  private static let styles: [LayerAudioVisualizerConfig.Style] = [
+    .bars, .mirroredBars, .wave, .circle, .blocks, .blob,
+  ]
+
   private func levels(atUs timeUs: Int64) -> [Float] {
     var levels = [Float](repeating: 0, count: 2)
     visualizer.levels(atUs: timeUs, into: &levels)
@@ -4401,7 +4405,7 @@ final class AudioVisualizerTests: XCTestCase {
     let shapes = audioVisualizerShapes(
       style: .bars, width: 100, height: 50, levels: [0, 0.5, 1, 0.2])
 
-    XCTAssertNil(shapes.wave)
+    XCTAssertNil(shapes.outline)
     assertBars(
       [
         AudioVisualizerBar(left: 3.75, top: 32.5, right: 21.25, bottom: 50, radius: 8.75),
@@ -4481,11 +4485,108 @@ final class AudioVisualizerTests: XCTestCase {
     ]
 
     XCTAssertTrue(shapes.bars.isEmpty)
-    let wave = try XCTUnwrap(shapes.wave)
+    let wave = try XCTUnwrap(shapes.outline)
     XCTAssertEqual(wave.count, expected.count)
     for (index, value) in expected.enumerated() {
       XCTAssertEqual(wave[index], value, accuracy: 1e-9, "value \(index)")
     }
+  }
+
+  func testBlocksStackUpFromTheBottomASilentBandAsOneBlock() {
+    let shapes = audioVisualizerShapes(
+      style: .blocks, width: 120, height: 60, levels: [0, 0.5, 1])
+
+    XCTAssertNil(shapes.outline)
+    XCTAssertEqual(shapes.bars.count, 1 + 6 + 12)
+    guard shapes.bars.count == 19 else { return }
+    assertBars(
+      [
+        AudioVisualizerBar(left: 6, top: 55.75, right: 34, bottom: 59.25, radius: 0.7),
+        AudioVisualizerBar(left: 46, top: 55.75, right: 74, bottom: 59.25, radius: 0.7),
+        AudioVisualizerBar(left: 46, top: 30.75, right: 74, bottom: 34.25, radius: 0.7),
+        AudioVisualizerBar(left: 86, top: 0.75, right: 114, bottom: 4.25, radius: 0.7),
+      ], [0, 1, 6, 18].map { shapes.bars[$0] })
+  }
+
+  func testAStackIsAsHighAsItsLevelToTheNearestBlock() {
+    let shapes = audioVisualizerShapes(
+      style: .blocks, width: 80, height: 60,
+      // 0.48, 0.6, 1.5, 2.4, 4.5, 7.5, 11.4 and 11.52 blocks.
+      levels: [0.04, 0.05, 0.125, 0.2, 0.375, 0.625, 0.95, 0.96])
+
+    XCTAssertEqual(
+      (0..<8).map { band in shapes.bars.filter { Int($0.left / 10) == band }.count },
+      [1, 1, 2, 2, 5, 8, 11, 12])
+  }
+
+  func testABlockFillsTheShareOfItsSlotItIsGiven() {
+    let shapes = audioVisualizerShapes(
+      style: .blocks, width: 120, height: 60, levels: [0], barFill: 0.5)
+
+    assertBars(
+      [AudioVisualizerBar(left: 30, top: 55.75, right: 90, bottom: 59.25, radius: 0.7)],
+      shapes.bars)
+  }
+
+  func testABlobBulgesWhereABandIsLouderThanTheRest() throws {
+    let shapes = audioVisualizerShapes(style: .blob, width: 200, height: 100, levels: [1, 0])
+    let expected: [Double] = [
+      100.0000000000, 7.6232616094,
+      110.0931669597, 7.6232616094, 116.8963460975, 22.7630120489, 124.4662213172, 35.8744205365,
+      132.0360965370, 48.9858290240, 141.7459154557, 62.4474302036, 136.6993319758, 71.1883691953,
+      131.6527484960, 79.9293081870, 115.1397504395, 78.2511589271, 100.0000000000, 78.2511589271,
+      84.8602495605, 78.2511589271, 68.3472515040, 79.9293081870, 63.3006680242, 71.1883691953,
+      58.2540845443, 62.4474302036, 67.9639034630, 48.9858290240, 75.5337786828, 35.8744205365,
+      83.1036539025, 22.7630120489, 89.9068330403, 7.6232616094, 100.0000000000, 7.6232616094,
+    ]
+
+    XCTAssertTrue(shapes.bars.isEmpty)
+    let outline = try XCTUnwrap(shapes.outline)
+    XCTAssertEqual(outline.count, expected.count)
+    for (index, value) in expected.enumerated() {
+      XCTAssertEqual(outline[index], value, accuracy: 1e-9, "value \(index)")
+    }
+  }
+
+  func testABlobPutsBandsOfTheLowerHalfNextToTheUpperHalf() throws {
+    // Every band at its own level, more of them than share a full bulge.
+    let shapes = audioVisualizerShapes(
+      style: .blob, width: 100, height: 100, levels: (0..<15).map { Float($0) / 16 })
+    // How far each point lies from the middle: bands 0, 8, 1, 9, 2 and so on.
+    let expected: [Double] = [
+      29.8128437969, 36.4149960564, 30.6381128293, 37.2402650888,
+      31.4633818618, 38.0655341213, 32.2886508942, 38.8908031537,
+      33.1139199266, 39.7160721861, 33.9391889591, 40.5413412186,
+      34.7644579915, 41.3666102510, 35.5897270239,
+    ]
+
+    let outline = try XCTUnwrap(shapes.outline)
+    XCTAssertEqual(outline.count, 2 + 15 * 6)
+    guard outline.count == 2 + 15 * 6 else { return }
+    for (index, value) in expected.enumerated() {
+      let distance = hypot(outline[index * 6] - 50, outline[index * 6 + 1] - 50)
+      XCTAssertEqual(distance, value, accuracy: 1e-9, "point \(index)")
+    }
+  }
+
+  func testALoudBlobStaysInItsBoxBesideASilentBand() throws {
+    // Band 6 is the point right of the top, and tilts the curve through the
+    // top up out of the box.
+    let shapes = audioVisualizerShapes(
+      style: .blob, width: 100, height: 100, levels: (0..<12).map { $0 == 6 ? 0 : 1 })
+
+    let outline = try XCTUnwrap(shapes.outline)
+    XCTAssertEqual(outline.count, 2 + 12 * 6)
+    guard outline.count == 2 + 12 * 6 else { return }
+    // The control point left of the top, held to the circle in the box.
+    XCTAssertEqual(outline[outline.count - 4], 42.9624439405, accuracy: 1e-9)
+    XCTAssertEqual(outline[outline.count - 3], 0.4977494985, accuracy: 1e-9)
+  }
+
+  func testReadsTheNamesOfEveryStyle() {
+    let names = ["bars", "mirroredBars", "wave", "circle", "blocks", "blob"]
+    XCTAssertEqual(
+      names.map { LayerAudioVisualizerConfig.fromArguments(["style": $0])?.style }, Self.styles)
   }
 
   func testCountsANaNLevelAsSilent() {
@@ -4497,19 +4598,19 @@ final class AudioVisualizerTests: XCTestCase {
     broken.levels(atUs: 500_000, into: &levels)
     XCTAssertEqual(levels[0], 0.5, accuracy: 1e-6)
 
-    for style: LayerAudioVisualizerConfig.Style in [.bars, .mirroredBars, .wave, .circle] {
+    for style in Self.styles {
       let silent = audioVisualizerShapes(style: style, width: 100, height: 50, levels: [0, 1])
       let shapes = audioVisualizerShapes(style: style, width: 100, height: 50, levels: [.nan, 1])
       assertBars(silent.bars, shapes.bars)
-      XCTAssertEqual(silent.wave, shapes.wave, "\(style)")
+      XCTAssertEqual(silent.outline, shapes.outline, "\(style)")
     }
   }
 
   func testDrawsNothingWithoutBandsOrWithoutABox() {
-    for style: LayerAudioVisualizerConfig.Style in [.bars, .mirroredBars, .wave, .circle] {
+    for style in Self.styles {
       let empty = audioVisualizerShapes(style: style, width: 0, height: 10, levels: [1])
       XCTAssertTrue(empty.bars.isEmpty)
-      XCTAssertNil(empty.wave)
+      XCTAssertNil(empty.outline)
       XCTAssertTrue(audioVisualizerShapes(style: style, width: 10, height: 10, levels: []).bars.isEmpty)
     }
   }

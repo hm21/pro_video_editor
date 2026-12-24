@@ -136,7 +136,7 @@ class VideoSequenceBuilder(
         /** The clock [keyframes] are timed on; see [KeyframeClock]. */
         val keyframeClock: KeyframeClock = KeyframeClock.OUTPUT,
         /**
-         * Draws bars or a wave that move with the sound in the layer's box
+         * Draws bars or a shape that move with the sound in the layer's box
          * instead of [image]; see [AudioVisualizerOverlay].
          */
         val audioVisualizer: LayerAudioVisualizerConfig? = null,
