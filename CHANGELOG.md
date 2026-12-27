@@ -1,3 +1,7 @@
+## 2.67.1
+- **FIX**(android): `VideoRenderData.maxFrameRate` works with two or more `videoSegments` of one size. Such a render always failed with `RENDER_ERROR`, because Media3's own frame dropper draws into a texture it has already deleted once the second clip starts. The cap also keeps the last frame of every clip now, which was dropped before even below the cap.
+- **FIX**(iOS, macOS): A segment whose aspect ratio differs from the frame is centered in it on black, as on Android and as in a `VideoComposition` with `SegmentFit.contain`. It sat in the top left corner with the last picture of the clip before it still visible around it. Image layers stay on the segment's own picture.
+
 ## 2.67.0
 - **FEAT**(android, iOS, macOS): `LayerShapeMaskShape.custom` masks with a shape of its own: the closed outline through `LayerShapeMask.points`, its corners rounded by `cornerRadius` from straight edges to one smooth curve. It works wherever a `LayerShapeMask` does, on image layers, video layers and effects, with softness, inversion and keyframes, and `VideoEffectPreview` draws it as the export does. A `switch` over `LayerShapeMaskShape` has to handle the new value, and a picker built from `LayerShapeMaskShape.values` has to give it points or leave it out: without at least three points it shows nothing.
 

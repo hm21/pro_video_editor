@@ -273,6 +273,10 @@ class VideoCompositor: NSObject, AVVideoCompositing {
   /// Fallback source track ID for older OS versions
   var sourceTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
 
+  /// The frame each clip is scaled to fit; see
+  /// `VideoCompositorConfig.clipFrameSize`.
+  var clipFrameSize: CGSize? = nil
+
   /// Exact output canvas size; the composed frame is letterboxed into it.
   var outputResolution: CGSize? = nil
 
@@ -372,6 +376,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     self.shouldApplyOrientationCorrection = config.shouldApplyOrientationCorrection
     self.originalNaturalSize = config.originalNaturalSize
     self.sourceTrackID = config.sourceTrackID
+    self.clipFrameSize = config.clipFrameSize
     self.outputResolution = config.outputResolution
 
     self.setOverlayImageLayers(from: config.imageLayerConfigs)
@@ -1257,6 +1262,10 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     }
 
     var outputImage: CIImage
+    // Whether the picture is that of a clip of another aspect ratio, which
+    // still has to be centered in the frame. Until then it lies at the origin,
+    // so everything drawn on it is laid out on the clip, as on Android.
+    var fillsPartOfFrame = false
 
     if let layeredInstruction = request.videoCompositionInstruction
       as? CustomVideoCompositionInstruction, layeredInstruction.isLayered
@@ -1376,6 +1385,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
           orientation = startTransform
         }
       }
+      fillsPartOfFrame = isSmallerThanFrame(outputImage)
 
       // On the upright frame, whose size the stabilization's and the
       // keyframes' shifts are fractions of.
@@ -1405,9 +1415,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       outputImage = applyColorFilter(to: outputImage, at: request.compositionTime)
 
       // Apply blur to video only
-      if blurSigma > 0 {
-        outputImage = outputImage.applyingGaussianBlur(sigma: blurSigma)
-      }
+      outputImage = applyBlur(to: outputImage, keepingExtent: fillsPartOfFrame)
 
       // Apply flip to video only (before adding overlay)
       if flipX || flipY {
@@ -1447,13 +1455,20 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       outputImage = outputImage.cropped(to: imageRect)
     }
 
+    // The crop is measured in the frame, so a picture that fills only part of
+    // it is placed first. Without a crop it keeps its own size for now.
+    if fillsPartOfFrame, let clipFrameSize, cropsFrame(of: clipFrameSize) {
+      outputImage = letterbox(outputImage, into: clipFrameSize)
+      fillsPartOfFrame = false
+    }
+
     // The upright frame before the crop, which the masks of the video effects
     // are measured on once it is turned, and what has moved it since: on the
     // path without `imageBytesWithCropping` the effects follow the crop.
     var uncropped = UncroppedFrame(extent: outputImage.extent, toOutput: .identity)
 
     // Cropping
-    if cropX != 0 || cropY != 0 || cropWidth != nil || cropHeight != nil {
+    if !fillsPartOfFrame, cropX != 0 || cropY != 0 || cropWidth != nil || cropHeight != nil {
       let inputExtent = outputImage.extent
       let videoWidth = inputExtent.width
       let videoHeight = inputExtent.height
@@ -1518,9 +1533,7 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       outputImage = applyColorFilter(to: outputImage, at: request.compositionTime)
 
       // Apply blur
-      if blurSigma > 0 {
-        outputImage = outputImage.applyingGaussianBlur(sigma: blurSigma)
-      }
+      outputImage = applyBlur(to: outputImage, keepingExtent: fillsPartOfFrame)
     }
 
     // Apply overlay image layers (only if not already applied before crop)
@@ -1540,7 +1553,10 @@ class VideoCompositor: NSObject, AVVideoCompositing {
 
     // Letterbox into the exact output canvas when a custom resolution was
     // requested: scale to fit (preserving aspect ratio), center, pad with black.
-    if let target = outputResolution {
+    // A clip that fills only part of the frame is placed in it the same way.
+    // The output buffer is a reused one, so a part left undrawn would show an
+    // earlier frame.
+    if let target = outputResolution ?? (fillsPartOfFrame ? request.renderContext.size : nil) {
       outputImage = letterbox(outputImage, into: target)
     }
 
@@ -1557,6 +1573,30 @@ class VideoCompositor: NSObject, AVVideoCompositing {
 
     context.render(outputImage, to: outputBuffer)
     request.finish(withComposedVideoFrame: outputBuffer)
+  }
+
+  /// Whether [image], a clip scaled to fit the frame, leaves a row or a column
+  /// of the frame's pixels uncovered. A clip of the frame's aspect ratio only
+  /// ever misses it by a fraction of a pixel, from rounding.
+  private func isSmallerThanFrame(_ image: CIImage) -> Bool {
+    guard let clipFrameSize else { return false }
+    return clipFrameSize.width - image.extent.width >= 1
+      || clipFrameSize.height - image.extent.height >= 1
+  }
+
+  /// Whether the render's crop takes less than a whole frame of [size].
+  private func cropsFrame(of size: CGSize) -> Bool {
+    cropX != 0 || cropY != 0 || (cropWidth ?? size.width) != size.width
+      || (cropHeight ?? size.height) != size.height
+  }
+
+  /// [image] blurred by the render's blur, which spreads it past its edges;
+  /// with [keepingExtent] it is cut back to them, so it can still be placed by
+  /// its size.
+  private func applyBlur(to image: CIImage, keepingExtent: Bool) -> CIImage {
+    guard blurSigma > 0 else { return image }
+    let blurred = image.applyingGaussianBlur(sigma: blurSigma)
+    return keepingExtent ? blurred.cropped(to: image.extent) : blurred
   }
 
   /// Scales [image] to fit inside [target] (preserving aspect ratio), centers

@@ -98,6 +98,12 @@ public struct VideoCompositorConfig {
   /// This is used when the custom compositor doesn't receive track IDs properly from the instruction context.
   var sourceTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
 
+  /// The frame the clips of the **single-track** path are scaled to fit,
+  /// before any crop, rotation or scale. A clip of another aspect ratio fills
+  /// only part of it, and its picture is centered in the frame on black. Nil on
+  /// the layered path, which places every layer on its canvas itself.
+  var clipFrameSize: CGSize? = nil
+
   /// Exact output canvas size. When set, the composed frame is scaled to fit
   /// inside it (preserving aspect ratio), centered, and padded with black as a
   /// final step. Nil = keep the composed frame's own size.

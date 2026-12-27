@@ -9,8 +9,9 @@ import kotlin.math.roundToInt
  *
  * iOS and macOS scale every clip to fit one render size
  * (`CompositionBuilder.calculateTransform`) and draw the layers onto the
- * scaled clip, from its own top-left corner: the compositor drops the
- * centring offset, so no layer is shifted for a clip of another shape.
+ * scaled clip, from its own top-left corner. The compositor centres the clip
+ * in the frame only afterwards, with its layers, so none is shifted on a clip
+ * of another shape.
  * Android draws the layers per clip, on the clip's own frame, before a
  * `Presentation` scales the clip to the output. With clips of one resolution
  * the two agree. With mixed resolutions the same pixel offsets land on a

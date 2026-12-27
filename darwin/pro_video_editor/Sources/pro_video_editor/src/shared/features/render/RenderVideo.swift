@@ -417,6 +417,7 @@ class RenderVideo {
             effectsConfig.videoRotationDegrees = videoRotationDegrees
             effectsConfig.shouldApplyOrientationCorrection = abs(videoRotationDegrees) > 1.0
             effectsConfig.originalNaturalSize = videoTrack.naturalSize
+            effectsConfig.clipFrameSize = renderSize
           }
 
           let croppedSize = applyCrop(
