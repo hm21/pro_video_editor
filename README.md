@@ -464,9 +464,10 @@ var data = VideoRenderData(
 
 Uint8List result = await ProVideoEditor.instance.renderVideo(data);
 
-/// Note: overlap transitions require the neighbouring clips to show at the
-/// same size (split clips from one source always do; a rotation flag on one
-/// of them is fine); otherwise the boundary falls back to a hard cut.
+/// Note: on Android, overlap transitions require the neighbouring clips to
+/// show at the same size (split clips from one source always do; a rotation
+/// flag on one of them is fine); otherwise the boundary falls back to a hard
+/// cut. iOS and macOS fit both clips into the frame and blend them.
 ```
 
 #### Composition (Layers) Example
@@ -660,7 +661,7 @@ VideoSegment(
 ),
 ```
 
-Like every overlap transition, it needs clips that show at the same size. The example app registers one with a direction and params for its integration tests, next to its custom effects.
+Like every overlap transition, it needs clips that show at the same size on Android. The example app registers one with a direction and params for its integration tests, next to its custom effects.
 
 #### Extract Audio Example
 

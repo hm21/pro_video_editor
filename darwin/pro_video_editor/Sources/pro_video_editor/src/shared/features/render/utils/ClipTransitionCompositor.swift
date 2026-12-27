@@ -22,6 +22,10 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
   /// Each track's preferred transform, which turns its frames upright.
   let outgoingTransform: CGAffineTransform
   let incomingTransform: CGAffineTransform
+  /// The size each clip shows at, which is scaled to fit the frame and
+  /// centered in it on black; nil when both fill the frame.
+  let outgoingSize: CGSize?
+  let incomingSize: CGSize?
   let type: String
   let direction: String
   let curve: String
@@ -48,6 +52,7 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
     timeRange: CMTimeRange,
     outgoingTrackID: CMPersistentTrackID, incomingTrackID: CMPersistentTrackID,
     outgoingTransform: CGAffineTransform, incomingTransform: CGAffineTransform,
+    outgoingSize: CGSize? = nil, incomingSize: CGSize? = nil,
     type: String, direction: String, curve: String,
     customRenderer: CustomClipTransitionRenderer? = nil, frameDuration: CMTime,
     outgoingMotion: TransitionSideMotion? = nil, incomingMotion: TransitionSideMotion? = nil,
@@ -58,6 +63,8 @@ internal final class ClipTransitionInstruction: NSObject, AVVideoCompositionInst
     self.incomingTrackID = incomingTrackID
     self.outgoingTransform = outgoingTransform
     self.incomingTransform = incomingTransform
+    self.outgoingSize = outgoingSize
+    self.incomingSize = incomingSize
     self.type = type
     self.direction = direction
     self.curve = curve
@@ -193,23 +200,33 @@ internal final class ClipTransitionCompositor: NSObject, AVVideoCompositing {
     let blendTime = instruction.map {
       CMTimeSubtract(request.compositionTime, $0.timeRange.start)
     }
+    // Each clip is mixed and moved on its own picture, as beside the blend,
+    // and placed in the frame after that.
     let outgoingFrame = instruction.flatMap { instruction in
-      source(request, instruction.outgoingTrackID, instruction.outgoingTransform, size: size)
-        .map {
-          blended(
-            $0, by: instruction.outgoingBlend, request, instruction.outgoingTransform, size,
-            blendTime)
-        }
-        .map { moved($0, by: instruction.outgoingMotion, at: blendTime) }
+      let rect = pictureRect(of: instruction.outgoingSize, in: size)
+      return source(
+        request, instruction.outgoingTrackID, instruction.outgoingTransform, size: rect.size
+      )
+      .map {
+        blended(
+          $0, by: instruction.outgoingBlend, request, instruction.outgoingTransform, rect.size,
+          blendTime)
+      }
+      .map { moved($0, by: instruction.outgoingMotion, at: blendTime) }
+      .map { placed($0, in: rect, size: size) }
     }
     let incomingFrame = instruction.flatMap { instruction in
-      source(request, instruction.incomingTrackID, instruction.incomingTransform, size: size)
-        .map {
-          blended(
-            $0, by: instruction.incomingBlend, request, instruction.incomingTransform, size,
-            blendTime)
-        }
-        .map { moved($0, by: instruction.incomingMotion, at: blendTime) }
+      let rect = pictureRect(of: instruction.incomingSize, in: size)
+      return source(
+        request, instruction.incomingTrackID, instruction.incomingTransform, size: rect.size
+      )
+      .map {
+        blended(
+          $0, by: instruction.incomingBlend, request, instruction.incomingTransform, rect.size,
+          blendTime)
+      }
+      .map { moved($0, by: instruction.incomingMotion, at: blendTime) }
+      .map { placed($0, in: rect, size: size) }
     }
     guard let instruction,
       let outgoing = outgoingFrame ?? incomingFrame,
@@ -276,6 +293,27 @@ internal final class ClipTransitionCompositor: NSObject, AVVideoCompositing {
       !placement.isIdentity
     else { return frame }
     return applyFrameMotion(placement, to: frame)
+  }
+
+  /// Where a clip that shows at `clipSize` lies in a frame of `size`: all of
+  /// it without a size of its own, or when fitting it leaves less than a pixel
+  /// open, which is only its size's rounding.
+  private func pictureRect(of clipSize: CGSize?, in size: CGSize) -> CGRect {
+    let frame = CGRect(origin: .zero, size: size)
+    guard let clipSize, clipSize.width > 0, clipSize.height > 0 else { return frame }
+    let rect = aspectFitRect(of: clipSize, in: size)
+    let fills = size.width - rect.width < 1 && size.height - rect.height < 1
+    return fills ? frame : rect
+  }
+
+  /// `picture` in `rect` of a frame of `size`, on black; as it is when it
+  /// fills the frame.
+  private func placed(_ picture: CIImage, in rect: CGRect, size: CGSize) -> CIImage {
+    let frame = CGRect(origin: .zero, size: size)
+    guard rect != frame else { return picture }
+    return picture.transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+      .composited(over: CIImage(color: .black).cropped(to: frame))
+      .cropped(to: frame)
   }
 
   /// The frame of track `trackID` at the request's time, upright, or nil when

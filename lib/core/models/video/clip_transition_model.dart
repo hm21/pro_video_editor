@@ -218,12 +218,13 @@ enum ClipTransitionDirection {
 /// Clip transitions are currently supported on **Android** and
 /// **iOS/macOS** only. Other platforms ignore the field.
 ///
-/// **Note for overlap transitions** (see [ClipTransitionType.isOverlap]): the
-/// two clips must show at the same size (which split clips from the same
-/// source always do). How each is stored does not matter — a recording kept
-/// landscape with a rotation flag blends with an upright clip of the same
-/// picture. When neighbouring clips differ in display size, the native side
-/// falls back to a hard cut.
+/// **Note for overlap transitions** (see [ClipTransitionType.isOverlap]): on
+/// Android the two clips must show at the same size (which split clips from the
+/// same source always do). How each is stored does not matter — a recording
+/// kept landscape with a rotation flag blends with an upright clip of the same
+/// picture. When neighbouring clips differ in display size, Android falls back
+/// to a hard cut, while iOS and macOS blend them as they show in the video:
+/// each scaled to fit the frame and centered in it on black.
 ///
 /// Example:
 /// ```dart

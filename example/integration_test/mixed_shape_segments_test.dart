@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
@@ -12,6 +13,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   final pve = ProVideoEditor.instance;
+  final isAndroid = defaultTargetPlatform == TargetPlatform.android;
 
   /// The portrait frame of every render here, and the square that is as wide.
   const portrait = ui.Size(360, 640);
@@ -20,20 +22,32 @@ void main() {
   const red = ui.Color(0xFFFF0000);
   const green = ui.Color(0xFF00FF00);
 
-  /// A one second clip of [size], in one flat [color].
-  Future<VideoSegment> clip(ui.Size size, ui.Color color) async {
+  /// A one second clip of [size], in one flat [color] over [frames] frames.
+  Future<VideoSegment> clip(
+    ui.Size size,
+    ui.Color color, {
+    int frames = 1,
+    ClipTransition? transition,
+    List<SegmentKeyframe> keyframes = const [],
+  }) async {
+    final image = EditorLayerImage.memory(await _flatImage(size, color));
     final bytes = await pve.renderStopMotion(
       StopMotionRenderData(
         frames: [
-          StopMotionFrame(
-            image: EditorLayerImage.memory(await _flatImage(size, color)),
-            duration: const Duration(seconds: 1),
-          ),
+          for (var i = 0; i < frames; i++)
+            StopMotionFrame(
+              image: image,
+              duration: const Duration(seconds: 1) ~/ frames,
+            ),
         ],
         resolution: size,
       ),
     );
-    return VideoSegment(video: EditorVideo.memory(bytes));
+    return VideoSegment(
+      video: EditorVideo.memory(bytes),
+      transition: transition,
+      keyframes: keyframes,
+    );
   }
 
   /// The colors down the center column and along the center row of [video]
@@ -41,13 +55,12 @@ void main() {
   Future<({List<_Run> column, List<_Run> row})> runsOf(
     EditorVideo video, {
     required Duration at,
+    ui.Size size = portrait,
   }) async {
     // The whole video rather than the moment itself: a still can be one frame
     // held for its whole second, so none has to start near [at].
     final frames = await pve
-        .getColorFrameStream(
-          ColorFrameConfigs(video: video, outputSize: portrait),
-        )
+        .getColorFrameStream(ColorFrameConfigs(video: video, outputSize: size))
         .toList();
     final frame = frames.lastWhere((frame) => frame.time <= at);
     ui.Color pixel(int x, int y) {
@@ -182,6 +195,170 @@ void main() {
       expect(runs.column.first.share, closeTo(140 / 640, 0.03));
       expect(runs.column.last.share, closeTo(140 / 640, 0.03));
     }, skip: kIsWeb);
+
+    testWidgets('are centered in a turned video', (_) async {
+      final bytes = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [await clip(portrait, red), await clip(square, green)],
+          transform: const ExportTransform(rotateTurns: 1),
+        ),
+      );
+      final video = EditorVideo.memory(bytes);
+      final size = (await pve.getMetadata(video)).resolution;
+      expect(size, portrait.flipped);
+
+      final runs = await runsOf(
+        video,
+        at: const Duration(milliseconds: 1500),
+        size: size,
+      );
+      expect([for (final run in runs.column) run.color], ['green']);
+      expect(
+        [for (final run in runs.row) run.color],
+        ['black', 'green', 'black'],
+        reason: '${runs.row}',
+      );
+      expect(runs.row.first.share, closeTo(140 / 640, 0.02));
+      expect(runs.row.last.share, closeTo(140 / 640, 0.02));
+    }, skip: kIsWeb);
+
+    // Android measures a crop in each segment's own pixels.
+    testWidgets('are cropped where they sit in the frame', (_) async {
+      Future<({List<_Run> column, List<_Run> row})> cropped(int y) async {
+        final bytes = await pve.renderVideo(
+          VideoRenderData(
+            videoSegments: [
+              await clip(portrait, red),
+              await clip(square, green),
+            ],
+            transform: ExportTransform(x: 0, y: y, width: 360, height: 320),
+          ),
+        );
+        return runsOf(
+          EditorVideo.memory(bytes),
+          at: const Duration(milliseconds: 1500),
+        );
+      }
+
+      // The middle of the frame, which the square covers.
+      expectFull(await cropped(160), 'green');
+
+      // Its top half, where the square starts 140 pixels down.
+      final top = await cropped(0);
+      expect([for (final run in top.column) run.color], ['black', 'green']);
+      expect(top.column[0].share, closeTo(140 / 320, 0.03));
+    }, skip: kIsWeb || isAndroid);
+  });
+
+  // Android cuts between clips of different sizes instead.
+  group('A transition between segments of different sizes', () {
+    // The transition cuts into the clips, so they need frames to cut between.
+    const frames = 30;
+
+    testWidgets('zooms by keyframes within the picture of one', (_) async {
+      final bytes = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [
+            await clip(
+              portrait,
+              red,
+              frames: frames,
+              transition: const ClipTransition(
+                type: ClipTransitionType.dissolve,
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+            await clip(
+              square,
+              green,
+              frames: frames,
+              keyframes: const [SegmentKeyframe(time: Duration.zero, scale: 2)],
+            ),
+          ],
+        ),
+      );
+      final video = EditorVideo.memory(bytes);
+
+      for (final ms in [985, 1300]) {
+        expectCenteredSquare(
+          await runsOf(video, at: Duration(milliseconds: ms)),
+        );
+      }
+    }, skip: kIsWeb || isAndroid);
+
+    for (final type in [
+      ClipTransitionType.dissolve,
+      ClipTransitionType.push,
+      ClipTransitionType.zoomIn,
+    ]) {
+      /// [first] into [second], and what the render shows as the transition
+      /// starts, 600 ms in, just before it ends, at a second, and after it.
+      Future<
+        ({
+          ({List<_Run> column, List<_Run> row}) start,
+          ({List<_Run> column, List<_Run> row}) end,
+          ({List<_Run> column, List<_Run> row}) after,
+        })
+      >
+      render((ui.Size, ui.Color) first, (ui.Size, ui.Color) second) async {
+        final bytes = await pve.renderVideo(
+          VideoRenderData(
+            videoSegments: [
+              await clip(
+                first.$1,
+                first.$2,
+                frames: frames,
+                transition: ClipTransition(
+                  type: type,
+                  duration: const Duration(milliseconds: 400),
+                ),
+              ),
+              await clip(second.$1, second.$2, frames: frames),
+            ],
+          ),
+        );
+        final video = EditorVideo.memory(bytes);
+        final metadata = await pve.getMetadata(video);
+        expect(metadata.resolution, portrait);
+        expect(metadata.duration.inMilliseconds, closeTo(1600, 50));
+        return (
+          start: await runsOf(video, at: const Duration(milliseconds: 610)),
+          end: await runsOf(video, at: const Duration(milliseconds: 985)),
+          after: await runsOf(video, at: const Duration(milliseconds: 1050)),
+        );
+      }
+
+      testWidgets('ends on a centered one (${type.name})', (_) async {
+        final shown = await render((portrait, red), (square, green));
+
+        expectFull(shown.start, 'red');
+        expectCenteredSquare(shown.end);
+        expectCenteredSquare(shown.after);
+      }, skip: kIsWeb || isAndroid);
+
+      testWidgets('starts on a centered one (${type.name})', (_) async {
+        final shown = await render((square, green), (portrait, red));
+
+        expectCenteredSquare(shown.start);
+        expectFull(shown.end, 'red');
+        expectFull(shown.after, 'red');
+      }, skip: kIsWeb || isAndroid);
+
+      testWidgets(
+        'scales a smaller one of the same shape (${type.name})',
+        (_) async {
+          final shown = await render(
+            (portrait, red),
+            (const ui.Size(180, 320), green),
+          );
+
+          expectFull(shown.start, 'red');
+          expectFull(shown.end, 'green');
+          expectFull(shown.after, 'green');
+        },
+        skip: kIsWeb || isAndroid,
+      );
+    }
   });
 }
 

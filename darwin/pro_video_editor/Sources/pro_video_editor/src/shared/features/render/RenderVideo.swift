@@ -851,6 +851,17 @@ class RenderVideo {
         sourceDurationUs: await plannedSourceUs(clip), speed: clip.averageSpeed())
     }
 
+    // The frame the composition will have, which a blend between two clips of
+    // different sizes is drawn in. A clip that does not load fails the
+    // composition later on.
+    var frameSize = CGSize.zero
+    for clip in clips {
+      guard let track = await plannedSource(clip)?.videoTrack else { continue }
+      frameSize = VideoSequenceBuilder.frameSize(
+        frameSize,
+        adding: ClipTransitionRenderer.displaySize(track.naturalSize, track.preferredTransform))
+    }
+
     // Where the composition starts playing a clip: its first frame, which a
     // short delay can hold back past `startUs` (see
     // `TrackEndTrimmer.mediaTimeRange`). A blend takes the incoming head from
@@ -1006,7 +1017,8 @@ class RenderVideo {
           incomingAudio: .init(volume: next!.volume, equalizer: next!.equalizer),
           outgoingKeyframes: current.keyframes, incomingKeyframes: next!.keyframes,
           outgoingFrameBlending: current.frameBlending,
-          incomingFrameBlending: next!.frameBlending)
+          incomingFrameBlending: next!.frameBlending,
+          frameSize: frameSize)
       } catch {
         return TransitionPreRender(clips: result, urls: urls, stall: error)
       }
@@ -1151,7 +1163,8 @@ class RenderVideo {
             incomingAudio: .init(volume: first.volume, equalizer: first.equalizer),
             outgoingKeyframes: last.keyframes, incomingKeyframes: first.keyframes,
             outgoingFrameBlending: last.frameBlending,
-            incomingFrameBlending: first.frameBlending)
+            incomingFrameBlending: first.frameBlending,
+            frameSize: frameSize)
         } catch {
           return TransitionPreRender(clips: result, urls: urls, stall: error)
         }

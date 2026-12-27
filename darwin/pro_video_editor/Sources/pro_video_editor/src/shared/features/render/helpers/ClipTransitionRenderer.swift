@@ -18,6 +18,11 @@ import Foundation
 /// - **custom** → the same compositor, with the app's own renderer (see
 ///   ``CustomClipTransitions``).
 ///
+/// Two clips that show at different sizes are each scaled to fit the video's
+/// frame and centered in it on black, where the main render puts the clips
+/// beside the blend. A layer instruction would show the other clip around the
+/// smaller one instead of black, so the compositor draws every type then.
+///
 /// The ramps are applied piecewise so the requested easing [curve] is honored.
 /// Audio is cross-faded along the same curve via an `AVMutableAudioMix`. The
 /// result is exported with `AVAssetExportSession`.
@@ -65,6 +70,8 @@ internal enum ClipTransitionRenderer {
     }
   }
 
+  /// - Parameter frameSize: The frame of the video the blend is for. Used when
+  ///   the two clips show at different sizes; otherwise the blend has theirs.
   static func render(
     outgoingPath: String,
     outTailStartUs: Int64,
@@ -86,7 +93,8 @@ internal enum ClipTransitionRenderer {
     outgoingKeyframes: [KeyframeConfig] = [],
     incomingKeyframes: [KeyframeConfig] = [],
     outgoingFrameBlending: Bool = false,
-    incomingFrameBlending: Bool = false
+    incomingFrameBlending: Bool = false,
+    frameSize: CGSize? = nil
   ) async throws -> RenderResult? {
     // Only a *successful* blend reaches the caller, so only a successful blend
     // can be cleaned up by it. An export that fails, stalls or is cancelled
@@ -175,8 +183,10 @@ internal enum ClipTransitionRenderer {
       let naturalA = try await loadNaturalSize(outVideo)
       let naturalB = try await loadNaturalSize(inVideo)
 
-      let displayA = naturalA.applying(transformA)
-      let renderSize = CGSize(width: abs(displayA.width), height: abs(displayA.height))
+      let sizeA = displaySize(naturalA, transformA)
+      let sizeB = displaySize(naturalB, transformB)
+      let sizesDiffer = abs(sizeA.width - sizeB.width) >= 1 || abs(sizeA.height - sizeB.height) >= 1
+      let renderSize = sizesDiffer ? frameSize ?? sizeA : sizeA
 
       // Author the transition at the same cadence the main composition uses
       // (max(30, source fps); see LayeredCompositionBuilder). Deriving it from
@@ -236,7 +246,7 @@ internal enum ClipTransitionRenderer {
       let incomingMotion = TransitionSideMotion(
         keyframes: incomingKeyframes, sourceRange: inVideoRange, blendDuration: d)
       if ClipTransitionEffects.handles(type) || customRenderer != nil || outgoingMotion != nil
-        || incomingMotion != nil || outgoingBlend != nil || incomingBlend != nil
+        || incomingMotion != nil || outgoingBlend != nil || incomingBlend != nil || sizesDiffer
       {
         // Zooms, turns, blurs and flashes need both frames at once, which
         // layer instructions cannot give; a compositor draws each frame.
@@ -246,6 +256,7 @@ internal enum ClipTransitionRenderer {
             timeRange: CMTimeRange(start: .zero, duration: d),
             outgoingTrackID: trackA.trackID, incomingTrackID: trackB.trackID,
             outgoingTransform: transformA, incomingTransform: transformB,
+            outgoingSize: sizesDiffer ? sizeA : nil, incomingSize: sizesDiffer ? sizeB : nil,
             type: type, direction: direction, curve: curve,
             customRenderer: customRenderer, frameDuration: videoComposition.frameDuration,
             outgoingMotion: outgoingMotion, incomingMotion: incomingMotion,
@@ -306,6 +317,12 @@ internal enum ClipTransitionRenderer {
       if SetupStageExport.isStall(error) { throw error }
       return nil
     }
+  }
+
+  /// The size a track of `naturalSize` shows at, turned upright by `transform`.
+  static func displaySize(_ naturalSize: CGSize, _ transform: CGAffineTransform) -> CGSize {
+    let size = naturalSize.applying(transform)
+    return CGSize(width: abs(size.width), height: abs(size.height))
   }
 
   /// The frame blending of the side playing `range` of `track` over the

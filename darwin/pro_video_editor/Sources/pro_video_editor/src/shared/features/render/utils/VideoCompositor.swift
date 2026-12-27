@@ -1606,13 +1606,12 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     guard src.width > 0, src.height > 0, target.width > 0, target.height > 0
     else { return image }
 
+    let rect = aspectFitRect(of: src.size, in: target)
     let scale = min(target.width / src.width, target.height / src.height)
-    let scaledWidth = src.width * scale
-    let scaledHeight = src.height * scale
     // Scale around the origin, then translate the scaled content's origin to the
     // centered position within the target canvas.
-    let translateX = (target.width - scaledWidth) / 2 - src.origin.x * scale
-    let translateY = (target.height - scaledHeight) / 2 - src.origin.y * scale
+    let translateX = rect.minX - src.origin.x * scale
+    let translateY = rect.minY - src.origin.y * scale
     let transform = CGAffineTransform(scaleX: scale, y: scale)
       .concatenating(CGAffineTransform(translationX: translateX, y: translateY))
 
@@ -1621,6 +1620,16 @@ class VideoCompositor: NSObject, AVVideoCompositing {
       .cropped(to: CGRect(origin: .zero, size: target))
     return scaled.composited(over: black)
   }
+}
+
+/// Where a picture of `size` lies in a frame of `target`, scaled to fit it
+/// (preserving its aspect ratio) and centered.
+func aspectFitRect(of size: CGSize, in target: CGSize) -> CGRect {
+  let scale = min(target.width / size.width, target.height / size.height)
+  let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+  return CGRect(
+    x: (target.width - fitted.width) / 2, y: (target.height - fitted.height) / 2,
+    width: fitted.width, height: fitted.height)
 }
 
 /// The upright frame before the crop, `extent`, and `toOutput`, the crop,

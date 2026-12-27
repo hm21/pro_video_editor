@@ -85,6 +85,22 @@ void main() {
       expect(gapsOf(frames), everyElement(closeTo(1000 / 30, 1.5)));
     }, skip: kIsWeb);
 
+    testWidgets('caps joined clips of other sizes and speeds', (_) async {
+      final frames = await render([
+        segment(_fast, endTime: const Duration(seconds: 1)),
+        VideoSegment(
+          video: EditorVideo.asset(_fast),
+          endTime: const Duration(seconds: 1),
+          playbackSpeed: 2,
+        ),
+        segment(_dark),
+      ], maxFrameRate: 30);
+
+      // A second of each clip, the one at twice its speed in half of one.
+      expect(frames, hasLength(30 + 15 + 30));
+      expect(gapsOf(frames), everyElement(closeTo(1000 / 30, 1.5)));
+    }, skip: kIsWeb);
+
     testWidgets('keeps every frame of a single clip below the cap', (_) async {
       final frames = await render([segment(_flash)], maxFrameRate: 60);
 
