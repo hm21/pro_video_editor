@@ -1615,10 +1615,19 @@ class VideoCompositor: NSObject, AVVideoCompositing {
     let transform = CGAffineTransform(scaleX: scale, y: scale)
       .concatenating(CGAffineTransform(translationX: translateX, y: translateY))
 
-    let scaled = image.transformed(by: transform)
-    let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1))
-      .cropped(to: CGRect(origin: .zero, size: target))
-    return scaled.composited(over: black)
+    let canvas = CGRect(origin: .zero, size: target)
+    let black = CIImage(color: .black).cropped(to: canvas)
+    // A mask ends the picture at its edges. Core Image also draws a keyed or
+    // color filtered one outside its extent, even when cropped to it, which
+    // smeared its edge rows or the filtered black over the bars.
+    let mask = CIImage(color: .white).cropped(to: rect)
+    return image.transformed(by: transform)
+      .composited(over: black)
+      .applyingFilter(
+        "CIBlendWithMask",
+        parameters: [kCIInputBackgroundImageKey: black, kCIInputMaskImageKey: mask]
+      )
+      .cropped(to: canvas)
   }
 }
 

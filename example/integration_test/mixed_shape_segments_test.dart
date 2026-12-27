@@ -21,6 +21,17 @@ void main() {
 
   const red = ui.Color(0xFFFF0000);
   const green = ui.Color(0xFF00FF00);
+  const blue = ui.Color(0xFF0000FF);
+
+  /// Keeps green as it is and turns black and red into blue.
+  const blackToBlue = ColorFilter(
+    matrix: [
+      0, 0, 0, 0, 0, //
+      0, 1, 0, 0, 0, //
+      0, -1, 0, 0, 255, //
+      0, 0, 0, 1, 0, //
+    ],
+  );
 
   /// A one second clip of [size], in one flat [color] over [frames] frames.
   Future<VideoSegment> clip(
@@ -29,6 +40,7 @@ void main() {
     int frames = 1,
     ClipTransition? transition,
     List<SegmentKeyframe> keyframes = const [],
+    ChromaKey? chromaKey,
   }) async {
     final image = EditorLayerImage.memory(await _flatImage(size, color));
     final bytes = await pve.renderStopMotion(
@@ -47,6 +59,7 @@ void main() {
       video: EditorVideo.memory(bytes),
       transition: transition,
       keyframes: keyframes,
+      chromaKey: chromaKey,
     );
   }
 
@@ -142,10 +155,7 @@ void main() {
           imageLayers: [
             ImageLayer(
               image: EditorLayerImage.memory(
-                await _flatImage(
-                  const ui.Size(360, 120),
-                  const ui.Color(0xFF0000FF),
-                ),
+                await _flatImage(const ui.Size(360, 120), blue),
               ),
               offset: ui.Offset.zero,
               size: const ui.Size(360, 120),
@@ -194,6 +204,48 @@ void main() {
       expect(names, isNot(contains('red')), reason: '${runs.column}');
       expect(runs.column.first.share, closeTo(140 / 640, 0.03));
       expect(runs.column.last.share, closeTo(140 / 640, 0.03));
+    }, skip: kIsWeb);
+
+    // Both draw past the edges of the picture they are given.
+    testWidgets('keep the black around them under a color filter', (_) async {
+      final bytes = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [await clip(portrait, red), await clip(square, green)],
+          colorFilters: const [blackToBlue],
+        ),
+      );
+      final video = EditorVideo.memory(bytes);
+
+      expectFull(
+        await runsOf(video, at: const Duration(milliseconds: 500)),
+        'blue',
+      );
+      expectCenteredSquare(
+        await runsOf(video, at: const Duration(milliseconds: 1500)),
+      );
+    }, skip: kIsWeb);
+
+    testWidgets('keep the black around them with a chroma key', (_) async {
+      final bytes = await pve.renderVideo(
+        VideoRenderData(
+          videoSegments: [
+            await clip(portrait, red),
+            // Nothing of it is blue: a key only smears an edge it keeps.
+            await clip(
+              square,
+              green,
+              chromaKey: const ChromaKey(color: blue, backgroundColor: red),
+            ),
+          ],
+        ),
+      );
+
+      expectCenteredSquare(
+        await runsOf(
+          EditorVideo.memory(bytes),
+          at: const Duration(milliseconds: 1500),
+        ),
+      );
     }, skip: kIsWeb);
 
     testWidgets('are centered in a turned video', (_) async {

@@ -262,7 +262,9 @@ class ClipTransition {
   /// The plugin hands the implementation the outgoing and the incoming clip's
   /// frame for every frame of the transition, both upright and at the size the
   /// clips show at, moved by their keyframes, together with the progress after
-  /// [curve]. Everything around the picture is the plugin's: which part of the
+  /// [curve]. Clips of different sizes, which only iOS and macOS blend, both
+  /// come at the size of the video, scaled to fit it and centered on black.
+  /// Everything around the picture is the plugin's: which part of the
   /// clips overlaps, their speed, and the audio cross-fade.
   ///
   /// Register the implementation before rendering, on Android:
