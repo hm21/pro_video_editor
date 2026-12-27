@@ -218,12 +218,13 @@ enum ClipTransitionDirection {
 /// Clip transitions are currently supported on **Android** and
 /// **iOS/macOS** only. Other platforms ignore the field.
 ///
-/// **Note for overlap transitions** (see [ClipTransitionType.isOverlap]): the
-/// two clips must show at the same size (which split clips from the same
-/// source always do). How each is stored does not matter — a recording kept
-/// landscape with a rotation flag blends with an upright clip of the same
-/// picture. When neighbouring clips differ in display size, the native side
-/// falls back to a hard cut.
+/// **Note for overlap transitions** (see [ClipTransitionType.isOverlap]): on
+/// Android the two clips must show at the same size (which split clips from the
+/// same source always do). How each is stored does not matter — a recording
+/// kept landscape with a rotation flag blends with an upright clip of the same
+/// picture. When neighbouring clips differ in display size, Android falls back
+/// to a hard cut, while iOS and macOS blend them as they show in the video:
+/// each scaled to fit the frame and centered in it on black.
 ///
 /// Example:
 /// ```dart
@@ -261,7 +262,9 @@ class ClipTransition {
   /// The plugin hands the implementation the outgoing and the incoming clip's
   /// frame for every frame of the transition, both upright and at the size the
   /// clips show at, moved by their keyframes, together with the progress after
-  /// [curve]. Everything around the picture is the plugin's: which part of the
+  /// [curve]. Clips of different sizes, which only iOS and macOS blend, both
+  /// come at the size of the video, scaled to fit it and centered on black.
+  /// Everything around the picture is the plugin's: which part of the
   /// clips overlaps, their speed, and the audio cross-fade.
   ///
   /// Register the implementation before rendering, on Android:

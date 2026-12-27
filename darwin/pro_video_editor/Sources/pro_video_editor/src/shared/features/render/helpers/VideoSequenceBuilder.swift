@@ -171,9 +171,10 @@ internal class VideoSequenceBuilder {
       PluginLog.print("   - Frame rate: \(nominalFrameRate) fps")
 
       // Update max render size
-      if correctedSize.width > maxRenderSize.width || correctedSize.height > maxRenderSize.height {
+      let grownSize = Self.frameSize(maxRenderSize, adding: correctedSize)
+      if grownSize != maxRenderSize {
         let oldSize = maxRenderSize
-        maxRenderSize = correctedSize
+        maxRenderSize = grownSize
         PluginLog.print(
           "   - ⬆️ Max render size updated: \(oldSize.width)x\(oldSize.height) → \(maxRenderSize.width)x\(maxRenderSize.height)"
         )
@@ -392,6 +393,12 @@ internal class VideoSequenceBuilder {
       clipInstructions: clipInstructions,
       reversedAudioTempURLs: reversedAudioTempURLs
     )
+  }
+
+  /// The frame of a sequence that needed `frame` so far, once a clip shown at
+  /// `clipSize` joins it: a clip wider or taller than the frame sets it anew.
+  static func frameSize(_ frame: CGSize, adding clipSize: CGSize) -> CGSize {
+    clipSize.width > frame.width || clipSize.height > frame.height ? clipSize : frame
   }
 
   /// One `scaleTimeRange` call: the composition range a stretch of a clip

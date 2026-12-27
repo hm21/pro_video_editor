@@ -1,13 +1,13 @@
 import androidx.media3.common.Effect
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.FrameDropEffect
 import ch.waio.pro_video_editor.src.features.render.helpers.ConstantFrameRateGlEffect
+import ch.waio.pro_video_editor.src.features.render.helpers.MaxFrameRateGlEffect
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 
 /**
  * Caps the output frame rate at [maxFrameRate] frames per second.
  *
- * Uses Media3's [FrameDropEffect], which only ever drops frames to approximate
+ * Uses [MaxFrameRateGlEffect], which only ever drops frames to approximate
  * the target frame rate — it never duplicates them. A source that already runs
  * at or below [maxFrameRate] is therefore left untouched, so this acts as an
  * upper limit rather than a fixed target.
@@ -22,7 +22,7 @@ fun applyMaxFrameRate(videoEffects: MutableList<Effect>, maxFrameRate: Int?) {
     if (maxFrameRate == null || maxFrameRate <= 0) return
 
     Log.d(RENDER_TAG, "Capping output frame rate at $maxFrameRate fps")
-    videoEffects += FrameDropEffect.createDefaultFrameDropEffect(maxFrameRate.toFloat())
+    videoEffects += MaxFrameRateGlEffect(maxFrameRate)
 }
 
 /**

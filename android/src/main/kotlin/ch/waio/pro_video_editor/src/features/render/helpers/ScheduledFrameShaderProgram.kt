@@ -36,7 +36,8 @@ internal interface OutputFrameSchedule {
 /**
  * A [GlShaderProgram] that puts out frames where [schedule] places them
  * between its input frames, each a mix of the two around it: the one behind
- * [FrameBlendGlEffect] and [ConstantFrameRateGlEffect].
+ * [FrameBlendGlEffect], [ConstantFrameRateGlEffect] and
+ * [MaxFrameRateGlEffect].
  *
  * Holds one input frame at a time: an output frame needs the input frame
  * after it, so frames go out one input late. The last frame of a stream goes
