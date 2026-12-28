@@ -52,7 +52,11 @@ class ExportRunner(
 
         fun progress(): ExportProgress
 
-        /** Tears the export down, silently. May block for as long as it likes. */
+        /**
+         * Tears the export down. Returns only once it holds no codec and has
+         * nothing more to post to the worker thread, however long that takes.
+         * One that was ending by itself may still have called back.
+         */
         fun cancel()
     }
 

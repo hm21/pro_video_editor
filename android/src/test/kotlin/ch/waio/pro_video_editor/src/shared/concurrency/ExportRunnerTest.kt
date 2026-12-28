@@ -49,6 +49,7 @@ internal class ExportRunnerTest {
     private class FakeEngine : ExportRunner.Engine {
         var startError: Exception? = null
         var cancelError: Exception? = null
+        var onCancel: () -> Unit = {}
         var sample = ExportProgress(percent = 0, trackable = true)
         val calls = mutableListOf<String>()
         lateinit var complete: () -> Unit
@@ -65,6 +66,7 @@ internal class ExportRunnerTest {
 
         override fun cancel() {
             calls += "cancel"
+            onCancel()
             cancelError?.let { throw it }
         }
     }
@@ -209,6 +211,18 @@ internal class ExportRunnerTest {
 
         assertEquals(listOf("released"), events)
         assertEquals(listOf("start"), engine.calls)
+    }
+
+    @Test
+    fun anExportThatEndsByItselfWhileCancelledIsDroppedAndReleases() {
+        start()
+        settle()
+        engine.onCancel = { engine.complete() }
+        cancel()
+        settle()
+
+        assertEquals(listOf("released"), events)
+        assertTrue(worker.hasQuit)
     }
 
     @Test

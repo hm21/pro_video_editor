@@ -1,9 +1,12 @@
 package ch.waio.pro_video_editor.src.shared.concurrency
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import androidx.media3.common.util.Clock
+import androidx.media3.common.util.HandlerWrapper
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.ExportException
@@ -50,6 +53,27 @@ private class LooperTaskQueue(private val looper: Looper) : TaskQueue {
     override fun quit() = post(looper::quitSafely)
 }
 
+/**
+ * Media3's own clock, which also tells the [exportThread]: Media3 has it create
+ * the handler of the thread an export runs on, while starting the export on
+ * [looper].
+ */
+@UnstableApi
+private class ExportClock(private val looper: Looper) : Clock by Clock.DEFAULT {
+    /** The thread that holds the codecs. Ends once the export is torn down. */
+    var exportThread: Thread? = null
+        private set
+
+    override fun createHandler(looper: Looper, callback: Handler.Callback?): HandlerWrapper {
+        // The last one created for another thread is the export's: those of its
+        // players come before it.
+        if (Looper.myLooper() === this.looper && looper !== this.looper) {
+            exportThread = looper.thread
+        }
+        return Clock.DEFAULT.createHandler(looper, callback)
+    }
+}
+
 @UnstableApi
 private class TransformerEngine(
     private val context: Context,
@@ -58,12 +82,15 @@ private class TransformerEngine(
     private val outputPath: String,
     private val configure: Transformer.Builder.() -> Unit,
 ) : ExportRunner.Engine {
+    private val clock = ExportClock(looper)
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
 
+    @SuppressLint("VisibleForTests") // The clock is the default one but for a getter.
     override fun start(onCompleted: () -> Unit, onError: (Throwable) -> Unit) {
         transformer = Transformer.Builder(context)
             .setLooper(looper)
+            .setClock(clock)
             .apply(configure)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {
@@ -91,6 +118,14 @@ private class TransformerEngine(
     }
 
     override fun cancel() {
-        transformer?.cancel()
+        val transformer = transformer ?: return
+        try {
+            transformer.cancel()
+        } finally {
+            // An export that is already ending by itself ignores the cancel. It
+            // still holds its codecs then, and reports its end to this thread
+            // later, which kills the app if the thread has quit by that time.
+            clock.exportThread?.join()
+        }
     }
 }
