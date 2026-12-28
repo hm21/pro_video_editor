@@ -13,6 +13,7 @@ import androidx.media3.muxer.MuxerException
 import androidx.media3.muxer.MuxerUtil
 import androidx.media3.muxer.SeekableMuxerOutput
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import com.google.common.collect.ImmutableList
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -40,8 +41,12 @@ class ConfigurableInAppMp4Muxer private constructor(
         private const val TRACK_ID_UNSET = -1
     }
 
-    /** Factory for ConfigurableInAppMp4Muxer */
+    /**
+     * Factory for ConfigurableInAppMp4Muxer. Writes to [output], which has to
+     * be the path the transformer is started with.
+     */
     class Factory(
+        private val output: ExportOutput,
         private val attemptStreamableOutput: Boolean = true,
         private val videoDurationUs: Long = C.TIME_UNSET
     ) : Muxer.Factory {
@@ -49,7 +54,7 @@ class ConfigurableInAppMp4Muxer private constructor(
         override fun create(path: String): ConfigurableInAppMp4Muxer {
             val outputStream: FileOutputStream
             try {
-                outputStream = FileOutputStream(path)
+                outputStream = output.open()
             } catch (e: FileNotFoundException) {
                 throw MuxerException("Error creating file output stream", e)
             }
