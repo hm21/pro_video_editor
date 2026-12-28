@@ -236,6 +236,53 @@ void main() {
     skip: !supportsCancel,
   );
 
+  /// A cancel answers before the cancelled export has let go of its encoder,
+  /// and with a stuck codec it never does (#302). The next export to the same
+  /// path must still come out whole, also under an id of its own, which does
+  /// not wait for the cancelled job to report.
+  testWidgets(
+    'a render to the path of a cancelled one keeps its output',
+    (tester) async {
+      final directory = await getTemporaryDirectory();
+      final outputs = await directory.createTemp('cancel-same-path-');
+      addTearDown(() async {
+        if (await outputs.exists()) await outputs.delete(recursive: true);
+      });
+
+      for (final ms in cancelDelays) {
+        final model = renderTask(
+          'same-path-cancelled-$ms',
+          Duration.zero,
+          const Duration(seconds: 8),
+        ).copyWith(blur: 2);
+        final path = '${outputs.path}/render-$ms.mp4';
+        final settled = expectCancelledOrDone(
+          pve.renderVideoToFile(path, model),
+          'a file render cancelled after ${ms}ms',
+        );
+        await Future<void>.delayed(Duration(milliseconds: ms));
+        await cancelIgnoringNotFound(
+          model.id,
+        ).timeout(const Duration(seconds: 5));
+
+        // A different duration catches the cancelled render's file, too.
+        final next = pve.renderVideoToFile(
+          path,
+          renderTask(
+            'same-path-next-$ms',
+            Duration.zero,
+            const Duration(seconds: 2),
+          ),
+        );
+        await settled;
+        expect(await next.timeout(const Duration(seconds: 90)), path);
+        final metadata = await pve.getMetadata(EditorVideo.file(path));
+        expect(metadata.duration.inMilliseconds, closeTo(2000, 250));
+      }
+    },
+    skip: !supportsCancel,
+  );
+
   testWidgets(
     'cancelling a bitrate-capped render leaves the other running',
     (tester) async {
