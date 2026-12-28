@@ -1,3 +1,6 @@
+## 2.67.4
+- **FIX**(iOS, macOS): A cancelled or stalled render with a `bitrate` no longer keeps every later export waiting when a frame never finishes composing. The next one starts about 10 seconds after the cancel at the latest, and its file is safe even at the same output path.
+
 ## 2.67.1
 - **FIX**(android): `VideoRenderData.maxFrameRate` works with two or more `videoSegments` of one size. Such a render failed with `RENDER_ERROR`, because Media3's own frame dropper draws into a texture it has already deleted once the second clip starts. A clip's last frame now follows the same rule as the others, so a clip at or below the cap keeps it. It was always dropped before.
 - **FIX**(iOS, macOS): A segment whose aspect ratio differs from the frame is centered in it on black, as on Android and as in a `VideoComposition` with `SegmentFit.contain`. It sat in the top left corner with the last picture of the clip before it still visible around it. Image layers stay on the segment's own picture, and a crop now takes the part of the segment that lies there in the centered frame. Android still measures a crop in each segment's own pixels.
