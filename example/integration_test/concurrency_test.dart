@@ -54,7 +54,9 @@ void main() {
   /// Attach it before cancelling: a cancelled job answers before the cancel
   /// does, so a handler attached afterwards finds the future already failed
   /// and the cancellation surfaces as an unhandled error instead.
-  Future<void> expectCancelledOrDone(
+  ///
+  /// Completes with whether it was cancelled.
+  Future<bool> expectCancelledOrDone(
     Future<Object?> future,
     String what,
   ) async {
@@ -69,6 +71,7 @@ void main() {
         reason: '$what must fail as a cancellation, not as $error',
       );
     }
+    return error != null;
   }
 
   testWidgets('concurrent tasks keep progress streams isolated', (
@@ -283,6 +286,218 @@ void main() {
     skip: !supportsCancel,
   );
 
+  /// The same for the other exports (#302). The next one is again shorter, so
+  /// that the cancelled one's file would show, and has to come out as it does
+  /// with nothing cancelled before it.
+  group(
+    'an export to the path of a cancelled one keeps its output:',
+    () {
+      Future<void> check({
+        required int outputs,
+        required String extension,
+        required Future<void> Function(String id, List<String> paths) cancelled,
+        required Future<void> Function(String id, List<String> paths) next,
+      }) async {
+        final directory = await getTemporaryDirectory();
+        final folder = await directory.createTemp('cancel-same-path-');
+        addTearDown(() async {
+          if (await folder.exists()) await folder.delete(recursive: true);
+        });
+        List<String> pathsOf(String name) => [
+          for (var i = 0; i < outputs; i++)
+            '${folder.path}/$name-$i.$extension',
+        ];
+        Future<int> durationOf(String path) async {
+          final metadata = await pve.getMetadata(EditorVideo.file(path));
+          return metadata.duration.inMilliseconds;
+        }
+
+        final undisturbed = pathsOf('undisturbed');
+        await next('undisturbed-${folder.hashCode}', undisturbed);
+        Future<void> expectUndisturbed(List<String> paths, String after) async {
+          for (final (i, path) in paths.indexed) {
+            expect(
+              await durationOf(path),
+              closeTo(await durationOf(undisturbed[i]), 50),
+              reason: 'output $i after $after',
+            );
+          }
+        }
+
+        for (final ms in cancelDelays) {
+          final paths = pathsOf('export-$ms');
+          final id = 'cancelled-${folder.hashCode}-$ms';
+          final settled = expectCancelledOrDone(
+            cancelled(id, paths),
+            'an export cancelled after ${ms}ms',
+          );
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          await cancelIgnoringNotFound(id).timeout(const Duration(seconds: 5));
+
+          // Under an id of its own, which does not wait for the cancelled job.
+          final started = next('next-${folder.hashCode}-$ms', paths);
+          await settled;
+          await started.timeout(const Duration(seconds: 90));
+          await expectUndisturbed(paths, 'a cancel at ${ms}ms');
+        }
+
+        // Under the cancelled job's id, which waits for it: until it has let go
+        // of its codecs, and not until it is given up on after 10 seconds.
+        for (final ms in cancelDelays) {
+          final paths = pathsOf('restart-$ms');
+          final id = 'restarted-${folder.hashCode}-$ms';
+          final settled = expectCancelledOrDone(
+            cancelled(id, paths),
+            'an export cancelled after ${ms}ms',
+          );
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          await cancelIgnoringNotFound(id).timeout(const Duration(seconds: 5));
+
+          final started = next(id, paths);
+          await settled;
+          await started.timeout(const Duration(seconds: 10));
+          await expectUndisturbed(paths, 'a restart at ${ms}ms');
+        }
+
+        // With nothing after it, a cancelled export leaves no file behind. Of a
+        // split that is the second half: the first stays once it is complete.
+        final cancelledPaths = <int, String>{};
+        for (final ms in cancelDelays) {
+          final paths = pathsOf('alone-$ms');
+          final id = 'alone-${folder.hashCode}-$ms';
+          final settled = expectCancelledOrDone(
+            cancelled(id, paths),
+            'an export cancelled after ${ms}ms',
+          );
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          await cancelIgnoringNotFound(id).timeout(const Duration(seconds: 5));
+          if (await settled) cancelledPaths[ms] = paths.last;
+        }
+        // Long enough for an export that opens its file only after the cancel.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        for (final MapEntry(key: ms, value: path) in cancelledPaths.entries) {
+          expect(
+            await File(path).exists(),
+            isFalse,
+            reason: 'a cancel at ${ms}ms left a partial file',
+          );
+        }
+      }
+
+      testWidgets('split', (tester) async {
+        SplitVideoModel split(
+          String id,
+          List<String> paths,
+          Duration position, {
+          int? bitrate,
+        }) => SplitVideoModel(
+          id: id,
+          video: testVideo,
+          splitPosition: position,
+          startOutputPath: paths[0],
+          endOutputPath: paths[1],
+          bitrate: bitrate,
+        );
+
+        await check(
+          outputs: 2,
+          extension: 'mp4',
+          cancelled: (id, paths) => pve.splitVideo(
+            split(id, paths, const Duration(seconds: 8), bitrate: 2000000),
+          ),
+          next: (id, paths) =>
+              pve.splitVideo(split(id, paths, const Duration(seconds: 2))),
+        );
+      });
+
+      testWidgets('stop motion', (tester) async {
+        final frame = await pve.getThumbnails(thumbTask('stop-motion-frame'));
+        StopMotionRenderData stopMotion(String id, int frames) =>
+            StopMotionRenderData(
+              id: id,
+              frames: List.generate(
+                frames,
+                (i) => StopMotionFrame(
+                  image: EditorLayerImage.memory(frame[i % frame.length]),
+                  duration: const Duration(milliseconds: 500),
+                ),
+              ),
+              resolution: const Size(320, 240),
+            );
+
+        await check(
+          outputs: 1,
+          extension: 'mp4',
+          cancelled: (id, paths) =>
+              pve.renderStopMotionToFile(paths[0], stopMotion(id, 24)),
+          next: (id, paths) =>
+              pve.renderStopMotionToFile(paths[0], stopMotion(id, 4)),
+        );
+      });
+
+      for (final (name, format, speed) in [
+        // Copies the samples through a MediaMuxer, without a Transformer.
+        ('audio extraction', AudioFormat.m4a, 1.0),
+        ('audio extraction at 2x', AudioFormat.m4a, 2.0),
+        ('audio extraction to WAV', AudioFormat.wav, 1.0),
+      ]) {
+        testWidgets(name, (tester) async {
+          Future<void> extract(String id, String path, Duration end) =>
+              pve.extractAudioToFile(
+                path,
+                AudioExtractConfigs(
+                  id: id,
+                  video: testVideo,
+                  format: format,
+                  startTime: Duration.zero,
+                  endTime: end,
+                  speed: speed,
+                ),
+              );
+
+          await check(
+            outputs: 1,
+            extension: format.name,
+            cancelled: (id, paths) =>
+                extract(id, paths[0], const Duration(seconds: 28)),
+            next: (id, paths) =>
+                extract(id, paths[0], const Duration(seconds: 4)),
+          );
+        });
+      }
+
+      for (final format in [AudioFormat.m4a, AudioFormat.wav]) {
+        testWidgets('audio merge to ${format.name}', (tester) async {
+          Future<void> merge(String id, String path, int seconds) =>
+              pve.mergeAudioToFile(
+                path,
+                AudioMergeConfigs(
+                  id: id,
+                  format: format,
+                  segments: List.generate(
+                    2,
+                    (_) => AudioMergeSegment(
+                      video: testVideo,
+                      startTime: Duration.zero,
+                      endTime: Duration(seconds: seconds),
+                    ),
+                  ),
+                ),
+              );
+
+          await check(
+            outputs: 1,
+            extension: format.name,
+            cancelled: (id, paths) => merge(id, paths[0], 28),
+            next: (id, paths) => merge(id, paths[0], 2),
+          );
+        });
+      }
+    },
+    // Checked on Android only, which is where the cancel blocked.
+    skip: !isAndroid,
+  );
+
   testWidgets(
     'cancelling a bitrate-capped render leaves the other running',
     (tester) async {
@@ -354,6 +569,41 @@ void main() {
       expect(bytes.lengthInBytes, greaterThan(10000));
     },
     skip: !supportsCancel,
+  );
+
+  /// A cancel takes the output file away first, so an export about to write its
+  /// first sample fails by itself. Media3 then ignores the cancel and reports
+  /// the failure a moment later, to the thread the export was started on. With
+  /// that thread already gone, the report itself failed and took the app with
+  /// it. The window is short, hence the fine steps.
+  testWidgets(
+    'an export cancelled at its first sample never kills the app',
+    (tester) async {
+      final image = (await pve.getThumbnails(thumbTask('first-sample'))).first;
+
+      for (var ms = 0; ms < 160; ms++) {
+        final model = StopMotionRenderData(
+          id: 'first-sample-$ms',
+          frames: List.filled(
+            24,
+            StopMotionFrame(
+              image: EditorLayerImage.memory(image),
+              duration: const Duration(milliseconds: 500),
+            ),
+          ),
+          resolution: const Size(320, 240),
+        );
+        final settled = expectCancelledOrDone(
+          pve.renderStopMotion(model),
+          'an export cancelled after ${ms}ms',
+        );
+        await Future<void>.delayed(Duration(milliseconds: ms));
+        await cancelIgnoringNotFound(model.id);
+        await settled;
+      }
+    },
+    // Checked on Android only, which is where Media3 runs the exports.
+    skip: !isAndroid,
   );
 
   /// A retry restarts the same id the moment its cancel has answered. The

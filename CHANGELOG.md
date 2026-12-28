@@ -1,3 +1,7 @@
+## 2.67.4
+- **FIX**(android): Cancelling a video split, a stop-motion video, an audio extraction or an audio merge whose codec is stuck, or a split's watchdog ending it, no longer freezes the app.
+- **FIX**(android): A cancelled one leaves no partial file, and no longer deletes or overwrites the file of a new export to the same path.
+
 ## 2.67.3
 - **FIX**(iOS, macOS): `getThumbnails` and `getThumbnailStream` no longer fill the memory when the CPU is busy. Every frame was decoded at the size of the video, and the decoder ran ahead of the compression without a limit, so a request of 500 thumbnails of a 1080p video could take over 2 GB and iOS ended the app. Requests for more than four frames are now decoded at twice the size of the thumbnail, in groups of about 64 MB or at least four frames. The thumbnails keep their size. Many large thumbnails of a video with few key frames take longer, because every group starts at a key frame again. Before iOS 16 and macOS 13 only the size of the frames is limited.
 

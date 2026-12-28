@@ -9,6 +9,8 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.HandlerWrapper
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -32,6 +34,21 @@ fun transformerRunner(
         engine = TransformerEngine(context, thread.looper, composition, outputPath, configure),
     )
 }
+
+/** As above, for an export of [item] alone. */
+@UnstableApi
+fun transformerRunner(
+    context: Context,
+    item: EditedMediaItem,
+    outputPath: String,
+    configure: Transformer.Builder.() -> Unit,
+): ExportRunner = transformerRunner(
+    context,
+    // What Transformer.start() makes of a single item.
+    Composition.Builder(EditedMediaItemSequence.Builder(item).build()).build(),
+    outputPath,
+    configure,
+)
 
 /**
  * A [TaskQueue] on a handler of its own, so clearing another handler of the

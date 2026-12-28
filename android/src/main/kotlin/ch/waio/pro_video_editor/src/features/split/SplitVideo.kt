@@ -9,14 +9,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
 import ch.waio.pro_video_editor.src.features.render.helpers.ResilientVideoEncoderFactory
 import ch.waio.pro_video_editor.src.features.render.models.RenderJobHandle
 import ch.waio.pro_video_editor.src.shared.concurrency.ExportGate
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportGateGuard
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportRunner
+import ch.waio.pro_video_editor.src.shared.concurrency.transformerRunner
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.contentDataSource
 import ch.waio.pro_video_editor.src.shared.media.contentUri
 import ch.waio.pro_video_editor.src.shared.media.isContentUri
@@ -44,18 +47,21 @@ import java.util.concurrent.atomic.AtomicReference
  * The two halves run sequentially (one encoder at a time) and every half is
  * guarded by two watchdogs: an inner stall bound (no forward progress for
  * `stallTimeoutMs`) and an outer hard bound (`exportTimeoutMs`). Either one
- * force-cancels the [Transformer] and fails with a diagnostic context (which
- * half, last progress, segment/total durations, mime, audio). Crucially,
- * [Transformer.cancel] does not invoke the listener, so cancellation, stall and
- * timeout deliver the terminal result explicitly through a single job-level
- * guard. The job therefore always terminates — success, error, cancellation,
- * stall or timeout — and never leaves the method-channel result pending.
+ * force-cancels the export and fails with a diagnostic context (which half,
+ * last progress, segment/total durations, mime, audio). A cancelled
+ * [ExportRunner] reports nothing, so cancellation, stall and timeout deliver
+ * the terminal result explicitly through a single job-level guard. The job
+ * therefore always terminates — success, error, cancellation, stall or timeout —
+ * and never leaves the method-channel result pending.
+ *
+ * All of that happens on the main [android.os.Looper]; only the [Transformer]
+ * runs on a thread of its own, so a codec that never answers holds up neither
+ * the cancel nor the watchdogs.
  *
  * Note on stalls: a genuine hang here is almost always contention for the
- * device's limited hardware [android.media.MediaCodec] encoder pool — split and
- * concurrent speed renders both drive their [Transformer] on the main [android.os.Looper]
- * with no global cap on live encoder sessions. A second concurrent encoder can
- * block at `progress == 0`, which the stall bound now catches.
+ * device's limited hardware [android.media.MediaCodec] encoder pool. A second
+ * concurrent encoder can block at `progress == 0`, which the stall bound
+ * catches.
  */
 @UnstableApi
 class SplitVideo(private val context: Context) {
@@ -93,15 +99,13 @@ class SplitVideo(private val context: Context) {
     ): RenderJobHandle {
         val finished = AtomicBoolean(false)
         val pollStop = AtomicBoolean(false)
-        val transformerRef = AtomicReference<Transformer?>(null)
+        // The half being exported, and the file it writes.
+        val runnerRef = AtomicReference<ExportRunner?>(null)
+        val outputRef = AtomicReference<ExportOutput?>(null)
         val timeoutRef = AtomicReference<Runnable?>(null)
-        // True once this job holds the process-wide encoder slot. Both halves
-        // run under a single slot; it is released exactly once at job end.
-        val gateHeld = AtomicBoolean(false)
-
-        fun releaseGateIfHeld() {
-            if (gateHeld.compareAndSet(true, false)) ExportGate.release()
-        }
+        // The process-wide encoder slot. Both halves run under a single one; it
+        // is released exactly once at job end.
+        val exportGate = ExportGateGuard()
 
         fun disarmTimeout() {
             timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
@@ -111,7 +115,7 @@ class SplitVideo(private val context: Context) {
             if (!finished.compareAndSet(false, true)) return
             pollStop.set(true)
             disarmTimeout()
-            releaseGateIfHeld()
+            exportGate.release()
             onProgress(1.0)
             onComplete(paths)
         }
@@ -120,16 +124,24 @@ class SplitVideo(private val context: Context) {
             if (!finished.compareAndSet(false, true)) return
             pollStop.set(true)
             disarmTimeout()
-            // Tear down the active encoder *before* releasing the gate, so the
-            // next queued job can't start a second encoder while this one is
-            // still live. finishError always runs on the main Looper (the thread
-            // the Transformer was created on), so cancel synchronously.
-            try {
-                transformerRef.getAndSet(null)?.cancel()
-            } catch (_: Exception) {
+            // Before the report, which a retry at the same path may follow at
+            // once: from here on the half that is slow to stop cannot touch its
+            // file any more. The half before it, if any, has ended, and what it
+            // wrote stays.
+            outputRef.get()?.discard()
+            // The active encoder is torn down *before* the gate is released, so
+            // the next queued job can't start a second one while it is live.
+            val runner = runnerRef.get()
+            exportGate.releaseAfterCancelling(runner)
+            // A failure answers its call, at once. A cancel is answered before
+            // it gets here, and its report only lets a job restarted under this
+            // id begin. Like the gate, that waits for the codecs: such a job may
+            // be a render, whose pre-render stages do not go through the gate.
+            if (error is CancellationException && runner != null) {
+                runner.cancel { onError(error) }
+            } else {
+                onError(error)
             }
-            releaseGateIfHeld()
-            onError(error)
         }
 
         val handle = RenderJobHandle {
@@ -174,10 +186,10 @@ class SplitVideo(private val context: Context) {
                 // on the main Looper (either synchronously here, or from
                 // another job's release()).
                 ExportGate.acquire {
-                    gateHeld.set(true)
+                    exportGate.markHeld()
                     // Cancelled/failed while queued: hand the slot straight back.
                     if (finished.get()) {
-                        releaseGateIfHeld()
+                        exportGate.release()
                         return@acquire
                     }
                     // Half 1: 0 → split. On success, chain Half 2: split → end.
@@ -187,6 +199,7 @@ class SplitVideo(private val context: Context) {
                         startUs = 0L,
                         endUs = splitUs,
                         splitUs = splitUs,
+                        totalUs = totalUs,
                         outputPath = startOutputPath,
                         outputFormat = outputFormat,
                         bitrate = bitrate,
@@ -195,7 +208,8 @@ class SplitVideo(private val context: Context) {
                         exportTimeoutMs = exportTimeoutMs,
                         stallTimeoutMs = stallTimeoutMs,
                         pollStop = pollStop,
-                        transformerRef = transformerRef,
+                        runnerRef = runnerRef,
+                        outputRef = outputRef,
                         timeoutRef = timeoutRef,
                         onProgress = { onProgress(it * 0.5) },
                         onHalfComplete = {
@@ -207,6 +221,7 @@ class SplitVideo(private val context: Context) {
                                     startUs = splitUs,
                                     endUs = null,
                                     splitUs = splitUs,
+                                    totalUs = totalUs,
                                     outputPath = endOutputPath,
                                     outputFormat = outputFormat,
                                     bitrate = bitrate,
@@ -215,7 +230,8 @@ class SplitVideo(private val context: Context) {
                                     exportTimeoutMs = exportTimeoutMs,
                                     stallTimeoutMs = stallTimeoutMs,
                                     pollStop = pollStop,
-                                    transformerRef = transformerRef,
+                                    runnerRef = runnerRef,
+                                    outputRef = outputRef,
                                     timeoutRef = timeoutRef,
                                     onProgress = { onProgress(0.5 + it * 0.5) },
                                     onHalfComplete = {
@@ -237,13 +253,15 @@ class SplitVideo(private val context: Context) {
     }
 
     /**
-     * Re-encodes a single clipped range to [outputPath]. Must be called on the
-     * [mainHandler] thread (Media3 [Transformer] requires a Looper).
+     * Exports a single clipped range to [outputPath]. Must be called on the
+     * [mainHandler] thread.
      *
-     * [half] is `"start"` or `"end"` and [splitUs] the absolute split position;
-     * both are used only to build the diagnostic context of a stall/timeout
-     * failure. The source duration is probed lazily on the failure path so a
-     * successful split incurs no extra work.
+     * [half] is `"start"` or `"end"`, [splitUs] the absolute split position and
+     * [totalUs] the source duration, or -1 if unknown; they are used only to
+     * build the diagnostic context of a stall/timeout failure.
+     *
+     * A half that fails leaves cancelling its export and discarding its file to
+     * [onHalfError].
      */
     private fun exportHalf(
         inputPath: String,
@@ -251,6 +269,7 @@ class SplitVideo(private val context: Context) {
         startUs: Long,
         endUs: Long?,
         splitUs: Long,
+        totalUs: Long,
         outputPath: String,
         outputFormat: String,
         bitrate: Int?,
@@ -259,7 +278,8 @@ class SplitVideo(private val context: Context) {
         exportTimeoutMs: Long,
         stallTimeoutMs: Long,
         pollStop: AtomicBoolean,
-        transformerRef: AtomicReference<Transformer?>,
+        runnerRef: AtomicReference<ExportRunner?>,
+        outputRef: AtomicReference<ExportOutput?>,
         timeoutRef: AtomicReference<Runnable?>,
         onProgress: (Double) -> Unit,
         onHalfComplete: () -> Unit,
@@ -268,6 +288,8 @@ class SplitVideo(private val context: Context) {
         val outputFile = File(outputPath)
         outputFile.parentFile?.mkdirs()
         if (outputFile.exists()) outputFile.delete()
+        val output = ExportOutput(outputFile)
+        outputRef.set(output)
 
         // Fast path (no explicit bitrate): keep the source video codec so a
         // half that needs no processing is transmuxed instead of transcoded —
@@ -300,8 +322,10 @@ class SplitVideo(private val context: Context) {
         // none yet. Read by the watchdogs to enrich the failure message.
         val lastPercent = java.util.concurrent.atomic.AtomicInteger(-1)
 
-        val transformer = Transformer.Builder(context)
-            .setEncoderFactory(encoderFactory)
+        val runner = transformerRunner(context, editedMediaItem, outputPath) {
+            setEncoderFactory(encoderFactory)
+            // The halves keep what the source says about itself, like its codec.
+            setMuxerFactory(ConfigurableInAppMp4Muxer.Factory(output, keepMetadata = true))
             // Only an explicit bitrate forces a video MIME type (and with it a
             // full re-encode). Without one both halves are transmuxed: the
             // start half begins on a sync sample anyway, and the edit-list
@@ -316,136 +340,86 @@ class SplitVideo(private val context: Context) {
             // its stitched GOP failed with a format mismatch on every
             // foreign-encoded source and the abandoned attempts made splits
             // *slower* than a plain export.
-            .apply {
-                if (targetMimeType != null) {
-                    setVideoMimeType(targetMimeType)
-                } else {
-                    experimentalSetMp4EditListTrimEnabled(true)
-                }
+            if (targetMimeType != null) {
+                setVideoMimeType(targetMimeType)
+            } else {
+                experimentalSetMp4EditListTrimEnabled(true)
             }
-            .addListener(object : Transformer.Listener {
+            // Runs on the export's thread, so it only logs.
+            addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {
-                    if (!halfDone.compareAndSet(false, true)) return
-                    pollStop.set(true)
-                    timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
                     Log.d(
                         TAG,
                         "[$half] split export completed " +
                                 "(video: ${conversionName(result.videoConversionProcess)})"
                     )
-                    onProgress(1.0)
-                    onHalfComplete()
-                }
-
-                override fun onError(
-                    composition: Composition,
-                    result: ExportResult,
-                    exception: ExportException
-                ) {
-                    if (!halfDone.compareAndSet(false, true)) return
-                    pollStop.set(true)
-                    timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
-                    outputFile.delete()
-                    onHalfError(exception)
                 }
             })
-            .build()
-        transformerRef.set(transformer)
+        }
+        runnerRef.set(runner)
 
-        // Diagnostics are built only when a watchdog fires, so the source
-        // duration probe never runs on a successful split.
-        fun diagnostics(): SplitExportDiagnostics {
-            val totalUs = probeDurationUs(inputPath)
-            val segmentUs = when {
+        /** Claims the end of this half, for the first that gets here. */
+        fun endHalf(): Boolean {
+            if (!halfDone.compareAndSet(false, true)) return false
+            pollStop.set(true)
+            timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
+            return true
+        }
+
+        val diagnostics = SplitExportDiagnostics(
+            half = half,
+            segmentUs = when {
                 endUs != null -> endUs - startUs
                 totalUs > 0 -> totalUs - startUs
                 else -> -1L
-            }
-            return SplitExportDiagnostics(
-                half = half,
-                segmentUs = segmentUs,
-                splitUs = splitUs,
-                totalUs = totalUs,
-                mimeType = targetMimeType ?: "source",
-                enableAudio = enableAudio,
-            )
+            },
+            splitUs = splitUs,
+            totalUs = totalUs,
+            mimeType = targetMimeType ?: "source",
+            enableAudio = enableAudio,
+        )
+
+        fun failByWatchdog(message: String) {
+            if (!endHalf()) return
+            Log.e(TAG, message)
+            onHalfError(IllegalStateException(message))
         }
 
         fun lastFraction(): Double = lastPercent.get().coerceAtLeast(0) / 100.0
 
-        // Single terminal path: force-cancel the (listener-silent) transformer,
-        // clean up and surface [cause] exactly once. Used for a synchronous
-        // start() failure whose cause is already known.
-        fun failHalf(cause: Throwable) {
-            if (!halfDone.compareAndSet(false, true)) return
-            pollStop.set(true)
-            timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
-            try {
-                transformer.cancel()
-            } catch (_: Exception) {
-            }
-            outputFile.delete()
-            onHalfError(cause)
-        }
-
-        // Watchdog terminal path: claim the terminal and tear the encoder down
-        // synchronously (fast, main thread), then build the diagnostic message —
-        // whose duration probe (MediaMetadataRetriever) is blocking file I/O — on
-        // a background thread so it never stalls the UI thread on the already-
-        // stressed failure path.
-        fun failHalfDiagnosed(stall: Boolean, seconds: Long) {
-            if (!halfDone.compareAndSet(false, true)) return
-            pollStop.set(true)
-            timeoutRef.getAndSet(null)?.let { mainHandler.removeCallbacks(it) }
-            try {
-                transformer.cancel()
-            } catch (_: Exception) {
-            }
-            outputFile.delete()
-            val progress = lastFraction()
-            Thread {
-                val diag = diagnostics()
-                val message =
-                    if (stall) diag.stallMessage(seconds, progress)
-                    else diag.timeoutMessage(seconds, progress)
-                Log.e(TAG, message)
-                // Deliver back on the main Looper: onHalfError chains into the
-                // job-level finish, which releases the encoder gate and may hand
-                // the slot to the next queued job — that job's export must start
-                // on the Looper thread, not this probe thread.
-                mainHandler.post { onHalfError(IllegalStateException(message)) }
-            }.start()
-        }
-
         // Outer hard watchdog: a still-progressing but never-finishing export is
         // force-cancelled and surfaced as an error instead of hanging.
         val timeout = Runnable {
-            if (halfDone.get()) return@Runnable
-            failHalfDiagnosed(stall = false, seconds = Math.round(exportTimeoutMs / 1000.0))
+            failByWatchdog(
+                diagnostics.timeoutMessage(Math.round(exportTimeoutMs / 1000.0), lastFraction())
+            )
         }
         timeoutRef.set(timeout)
         mainHandler.postDelayed(timeout, exportTimeoutMs)
 
-        try {
-            transformer.start(editedMediaItem, outputPath)
-        } catch (e: Exception) {
-            failHalf(e)
-            return
-        }
+        runner.start(
+            onCompleted = {
+                if (endHalf()) {
+                    onProgress(1.0)
+                    onHalfComplete()
+                }
+            },
+            onError = { if (endHalf()) onHalfError(it) },
+        )
 
         // Progress polling + inner stall watchdog. `lastAdvanceAt` marks the
         // last time progress moved forward; if it never does for stallTimeoutMs
         // (the reported "stuck at 0%" case) the half is failed early.
-        val progressHolder = ProgressHolder()
         mainHandler.post(object : Runnable {
             private var lastProgress = -1
             private var lastAdvanceAt = SystemClock.uptimeMillis()
 
             override fun run() {
                 if (pollStop.get() || halfDone.get()) return
-                transformer.getProgress(progressHolder)
                 val now = SystemClock.uptimeMillis()
-                val percent = progressHolder.progress
+                // Null when the export's thread has not answered, which counts
+                // as no progress.
+                val percent = runner.takeProgress()?.percent ?: -1
                 if (percent >= 0) {
                     lastPercent.set(percent)
                     onProgress(percent / 100.0)
@@ -461,9 +435,10 @@ class SplitVideo(private val context: Context) {
                 // stallTimeout, which the outer hard bound already caps and
                 // which the ExportGate now keeps free of pool contention.
                 if (stallTimeoutMs > 0 && now - lastAdvanceAt >= stallTimeoutMs) {
-                    failHalfDiagnosed(
-                        stall = true,
-                        seconds = Math.round(stallTimeoutMs / 1000.0),
+                    failByWatchdog(
+                        diagnostics.stallMessage(
+                            Math.round(stallTimeoutMs / 1000.0), lastFraction()
+                        )
                     )
                     return
                 }
@@ -491,7 +466,7 @@ class SplitVideo(private val context: Context) {
                 ?.toLongOrNull() ?: 0L
             if (ms > 0L) ms * 1000L else -1L
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to probe duration for split diagnostics: ${e.message}")
+            Log.w(TAG, "Failed to probe the duration of the split source: ${e.message}")
             -1L
         } finally {
             try {

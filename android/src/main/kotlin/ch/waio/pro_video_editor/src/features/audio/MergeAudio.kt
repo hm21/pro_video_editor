@@ -12,19 +12,21 @@ import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import ch.waio.pro_video_editor.src.features.audio.models.AudioExtractJobHandle
 import ch.waio.pro_video_editor.src.features.audio.models.AudioMergeConfig
 import ch.waio.pro_video_editor.src.features.audio.models.AudioMergeSegmentConfig
 import ch.waio.pro_video_editor.src.features.render.helpers.AudioSpeedProcessor
+import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportRunner
+import ch.waio.pro_video_editor.src.shared.concurrency.transformerRunner
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.contentDataSource
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -68,23 +70,50 @@ class MergeAudio(private val context: Context) {
         val shouldStop = AtomicBoolean(false)
         val childHandle = AtomicReference<AudioExtractJobHandle?>(null)
         val mainHandler = Handler(Looper.getMainLooper())
+        val output = ExportOutput(File(config.outputPath))
+        // What a merge to a compressed format decodes into first.
+        val scratch = ExportOutput(
+            File(context.cacheDir, "merge_${config.id}_${System.nanoTime()}.wav")
+        )
 
         Thread {
             try {
-                runMerge(config, shouldStop, childHandle, mainHandler, onProgress, onComplete, onError)
+                runMerge(
+                    config, output, scratch, shouldStop, childHandle, mainHandler,
+                    onProgress, onComplete, onError
+                )
             } catch (e: Throwable) {
                 mainHandler.post { onError(e) }
             }
         }.start()
 
+        // Called on the main thread, where the child is started as well: either
+        // there is one to cancel by now, or it finds the flag and never starts.
         return AudioExtractJobHandle {
             shouldStop.set(true)
-            childHandle.get()?.cancel()
+            output.discard()
+            scratch.discard()
+            val child = childHandle.get()
+            if (child != null) {
+                child.cancel()
+            } else {
+                // The merge thread notices the flag, lets go of its decoder and
+                // reports, which the caller waits for before it starts a job
+                // under the same id. With a stuck decoder the thread never gets
+                // to look; its files are taken away from it, so past the limit
+                // its end can be reported here.
+                mainHandler.postDelayed(
+                    { onError(InterruptedException("Merge cancelled")) },
+                    ExportRunner.RELEASE_LIMIT_MS
+                )
+            }
         }
     }
 
     private fun runMerge(
         config: AudioMergeConfig,
+        output: ExportOutput,
+        scratch: ExportOutput,
         shouldStop: AtomicBoolean,
         childHandle: AtomicReference<AudioExtractJobHandle?>,
         mainHandler: Handler,
@@ -102,21 +131,26 @@ class MergeAudio(private val context: Context) {
         ) {
             val segment = config.segments[0]
             if (hasAudioTrack(segment.inputPath)) {
-                if (shouldStop.get()) throw InterruptedException("Merge cancelled")
-                val handle = extractAudio.extract(
-                    config = config.extractConfig(segment),
-                    onProgress = onProgress,
-                    onComplete = {
-                        Thread {
-                            val durationUs = probeDurationUs(config.outputPath)
-                            mainHandler.post {
-                                onComplete(singleSegmentResult(config.outputPath, durationUs))
-                            }
-                        }.start()
-                    },
-                    onError = { e -> mainHandler.post { onError(e) } }
-                )
-                childHandle.set(handle)
+                mainHandler.post {
+                    if (shouldStop.get()) {
+                        onError(InterruptedException("Merge cancelled"))
+                        return@post
+                    }
+                    val handle = extractAudio.extract(
+                        config = config.extractConfig(segment),
+                        onProgress = onProgress,
+                        onComplete = {
+                            Thread {
+                                val durationUs = probeDurationUs(config.outputPath)
+                                mainHandler.post {
+                                    onComplete(singleSegmentResult(config.outputPath, durationUs))
+                                }
+                            }.start()
+                        },
+                        onError = { e -> mainHandler.post { onError(e) } }
+                    )
+                    childHandle.set(handle)
+                }
                 return
             }
             // No audio track -> fall through to the general path (silence).
@@ -126,35 +160,29 @@ class MergeAudio(private val context: Context) {
         val bytesPerFrame = targetChannels * 2
 
         val isWav = config.format.lowercase() == "wav"
-        val outputFile = File(config.outputPath)
-        val pcmFile = if (isWav) {
-            outputFile
-        } else {
-            File(context.cacheDir, "merge_${config.id}_${System.nanoTime()}.wav")
-        }
+        val pcm = if (isWav) output else scratch
 
         val segmentFrames = ArrayList<Long>(config.segments.size)
         val count = config.segments.size
 
         try {
-            RandomAccessFile(pcmFile, "rw").use { raf ->
-                raf.setLength(0)
-                writeWavHeader(raf, targetRate, targetChannels, 0)
+            pcm.open().use { wav ->
+                writeWavHeader(wav, targetRate, targetChannels, 0)
 
                 var totalDataBytes = 0L
                 for ((index, segment) in config.segments.withIndex()) {
                     if (shouldStop.get()) throw InterruptedException("Merge cancelled")
 
                     val bytesWritten = if (hasAudioTrack(segment.inputPath)) {
-                        decodeSegmentToRaf(
-                            raf, segment, targetRate, targetChannels, shouldStop,
+                        decodeSegment(
+                            wav, segment, targetRate, targetChannels, shouldStop,
                             index, count, onProgress, mainHandler
                         )
                     } else {
                         val frames =
                             (segment.outputDurationUs * targetRate / 1_000_000.0).roundToLong()
                         val silenceBytes = frames * bytesPerFrame
-                        writeSilence(raf, silenceBytes, shouldStop)
+                        writeSilence(wav, silenceBytes, shouldStop)
                         mainHandler.post { onProgress(min((index + 1.0) / count, 0.99)) }
                         silenceBytes
                     }
@@ -163,24 +191,24 @@ class MergeAudio(private val context: Context) {
                     segmentFrames.add(bytesWritten / bytesPerFrame)
                 }
 
-                updateWavSizes(raf, totalDataBytes)
+                updateWavSizes(wav, totalDataBytes)
             }
         } catch (e: Throwable) {
-            if (!isWav) pcmFile.delete() else if (outputFile.exists()) outputFile.delete()
+            pcm.discard()
             throw e
         }
 
         if (shouldStop.get()) {
-            pcmFile.delete()
+            pcm.discard()
             throw InterruptedException("Merge cancelled")
         }
 
         // Transcode the concatenated PCM WAV to the requested container.
         if (!isWav) {
             try {
-                transcode(pcmFile, outputFile, shouldStop, childHandle, mainHandler)
+                transcode(scratch.file, output, shouldStop, childHandle, mainHandler)
             } finally {
-                pcmFile.delete()
+                scratch.discard()
             }
         }
 
@@ -197,11 +225,11 @@ class MergeAudio(private val context: Context) {
 
     /**
      * Decodes one segment's trimmed, speed-adjusted window to uniform PCM
-     * (`targetRate` / `targetChannels`) and appends it to [raf]. Returns the
+     * (`targetRate` / `targetChannels`) and appends it to [wav]. Returns the
      * number of PCM bytes written.
      */
-    private fun decodeSegmentToRaf(
-        raf: RandomAccessFile,
+    private fun decodeSegment(
+        wav: OutputStream,
         segment: AudioMergeSegmentConfig,
         targetRate: Int,
         targetChannels: Int,
@@ -219,7 +247,7 @@ class MergeAudio(private val context: Context) {
         // A ramp stretches the window as one sound once it is decoded whole.
         val rampSource = ramp?.let { File.createTempFile("merge_ramp_", ".raw", context.cacheDir) }
         val rampOutput = ramp?.let { File.createTempFile("merge_ramp_out_", ".raw", context.cacheDir) }
-        val sink = rampSource?.let { RandomAccessFile(it, "rw") } ?: raf
+        val sink = rampSource?.let { FileOutputStream(it) } ?: wav
 
         try {
             extractor.contentDataSource(context, segment.inputPath)
@@ -395,14 +423,14 @@ class MergeAudio(private val context: Context) {
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
-                        raf.write(buffer, 0, read)
+                        wav.write(buffer, 0, read)
                     }
                 }
             }
 
             return bytesWritten
         } finally {
-            if (sink !== raf) {
+            if (sink !== wav) {
                 try {
                     sink.close()
                 } catch (_: Exception) {
@@ -477,11 +505,11 @@ class MergeAudio(private val context: Context) {
     /**
      * Transcodes a PCM WAV file to AAC (m4a/aac container) using a Media3
      * [Transformer]. Blocks the calling (background) thread until the export
-     * finishes; the Transformer itself runs on the main Looper.
+     * has ended or was cancelled.
      */
     private fun transcode(
         input: File,
-        output: File,
+        output: ExportOutput,
         shouldStop: AtomicBoolean,
         childHandle: AtomicReference<AudioExtractJobHandle?>,
         mainHandler: Handler
@@ -495,39 +523,35 @@ class MergeAudio(private val context: Context) {
                 return@post
             }
             try {
-                if (output.exists()) output.delete()
+                if (output.file.exists()) output.file.delete()
                 val mediaItem = MediaItem.fromUri(Uri.fromFile(input))
                 val editedMediaItem = EditedMediaItem.Builder(mediaItem)
                     .setRemoveVideo(true)
                     .build()
-                val transformer = Transformer.Builder(context)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, result: ExportResult) {
-                            latch.countDown()
-                        }
-
-                        override fun onError(
-                            composition: Composition,
-                            result: ExportResult,
-                            exception: ExportException
-                        ) {
-                            errorRef.set(exception)
-                            latch.countDown()
-                        }
-                    })
-                    .build()
+                val runner = transformerRunner(
+                    context, editedMediaItem, output.file.absolutePath
+                ) {
+                    setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    setMuxerFactory(
+                        ConfigurableInAppMp4Muxer.Factory(output, keepMetadata = true)
+                    )
+                }
                 childHandle.set(AudioExtractJobHandle {
-                    mainHandler.post {
-                        // Transformer.cancel() is listener-silent: nothing
-                        // would release the merge thread waiting below.
-                        transformer.cancel()
-                        output.delete()
+                    // A cancelled export reports nothing: nothing else would
+                    // release the merge thread waiting below, whose end is the
+                    // merge's. It waits until the codecs are free.
+                    runner.cancel {
                         errorRef.compareAndSet(null, InterruptedException("Merge cancelled"))
                         latch.countDown()
                     }
                 })
-                transformer.start(editedMediaItem, output.absolutePath)
+                runner.start(
+                    onCompleted = latch::countDown,
+                    onError = { error ->
+                        errorRef.set(error)
+                        latch.countDown()
+                    },
+                )
             } catch (e: Exception) {
                 errorRef.set(e)
                 latch.countDown()
@@ -662,7 +686,7 @@ class MergeAudio(private val context: Context) {
     // ---------------------------------------------------------------------
 
     private fun writeWavHeader(
-        raf: RandomAccessFile,
+        wav: OutputStream,
         sampleRate: Int,
         channelCount: Int,
         dataSize: Int
@@ -686,27 +710,23 @@ class MergeAudio(private val context: Context) {
         header.put("data".toByteArray(Charsets.US_ASCII))
         header.putInt(dataSize)
 
-        raf.seek(0)
-        raf.write(header.array())
+        wav.write(header.array())
     }
 
-    private fun updateWavSizes(raf: RandomAccessFile, dataSize: Long) {
+    private fun updateWavSizes(wav: FileOutputStream, dataSize: Long) {
         val safeDataSize = dataSize.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        raf.seek(4)
-        raf.write(intToLittleEndian(36 + safeDataSize))
-        raf.seek(40)
-        raf.write(intToLittleEndian(safeDataSize))
-        raf.seek(raf.length())
+        wav.channel.write(ByteBuffer.wrap(intToLittleEndian(36 + safeDataSize)), 4L)
+        wav.channel.write(ByteBuffer.wrap(intToLittleEndian(safeDataSize)), 40L)
     }
 
-    private fun writeSilence(raf: RandomAccessFile, byteCount: Long, shouldStop: AtomicBoolean) {
+    private fun writeSilence(wav: OutputStream, byteCount: Long, shouldStop: AtomicBoolean) {
         if (byteCount <= 0L) return
         val chunk = ByteArray(1 shl 16)
         var remaining = byteCount
         while (remaining > 0) {
             if (shouldStop.get()) throw InterruptedException("Merge cancelled")
             val toWrite = min(remaining, chunk.size.toLong()).toInt()
-            raf.write(chunk, 0, toWrite)
+            wav.write(chunk, 0, toWrite)
             remaining -= toWrite
         }
     }

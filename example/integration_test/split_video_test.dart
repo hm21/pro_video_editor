@@ -345,6 +345,36 @@ void main() {
     await cleanUp([startPath, endPath]);
   }, skip: skipPlatform);
 
+  testWidgets(
+    'both halves keep the creation date of the source',
+    (tester) async {
+      final dated = EditorVideo.asset('assets/demo_world.mp4');
+      final meta = await pve.getMetadata(dated);
+      expect(meta.date?.year, 2015, reason: 'the source has lost its date');
+
+      final startPath = await tempPath('dated_start');
+      final endPath = await tempPath('dated_end');
+
+      await pve.splitVideo(
+        SplitVideoModel(
+          video: dated,
+          splitPosition: meta.duration ~/ 2,
+          startOutputPath: startPath,
+          endOutputPath: endPath,
+        ),
+      );
+
+      for (final path in [startPath, endPath]) {
+        final half = await pve.getMetadata(EditorVideo.file(path));
+        expect(half.date, meta.date);
+      }
+
+      await cleanUp([startPath, endPath]);
+    },
+    // Checked on Android only.
+    skip: skipPlatform || defaultTargetPlatform != TargetPlatform.android,
+  );
+
   testWidgets('can be cancelled mid-split', (tester) async {
     final meta = await pve.getMetadata(source);
 

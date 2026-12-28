@@ -4,10 +4,9 @@ import android.media.AudioFormat
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.media3.common.util.UnstableApi
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.PcmRangeDecoder
-import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -21,13 +20,14 @@ import java.nio.ByteOrder
  * - Optionally applying a pitch-preserving playback speed change
  * - Updating the file size fields after writing
  *
- * @param outputFile Destination WAV file.
+ * @param output Destination WAV file, opened only once: after a cancel, opening
+ *   it by its path again could reach into the file of a later export.
  * @param speed Playback speed multiplier (1.0 = original). Values other than
  *   1.0 time-stretch the audio while keeping the original pitch. Only applied
  *   to 16-bit PCM output.
  */
 @UnstableApi
-class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0f) {
+class WavFileWriter(private val output: ExportOutput, private val speed: Float = 1.0f) {
 
     companion object {
         // Magic numbers for WAV format
@@ -158,7 +158,7 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
         try {
             totalDataSize = 0
 
-            val stream = FileOutputStream(outputFile)
+            val stream = output.open()
             outputStream = stream
 
             // Placeholder header, so the PCM starts at byte 44. It is rewritten
@@ -304,12 +304,11 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
             // Flush any samples buffered by the speed processor.
             flushSpeedProcessor(stream)
 
-            stream.flush()
+            // Update WAV header with actual sizes
+            updateWavHeader(stream)
+
             stream.close()
             outputStream = null
-
-            // Update WAV header with actual sizes
-            updateWavHeader()
 
             onProgress(1.0)
         } finally {
@@ -329,11 +328,7 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
      * leaving the size fields at zero for [updateWavHeader] to fill in.
      */
     private fun rewriteWavHeader(outputStream: FileOutputStream) {
-        outputStream.flush()
-        RandomAccessFile(outputFile, "rw").use { raf ->
-            raf.seek(0L)
-            raf.write(wavHeaderBytes(0))
-        }
+        outputStream.channel.write(ByteBuffer.wrap(wavHeaderBytes(0)), 0L)
     }
 
     /**
@@ -388,7 +383,7 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             }
 
-            outputStream = FileOutputStream(outputFile)
+            outputStream = output.open()
 
             // Write placeholder WAV header
             writeWavHeader(outputStream, 0)
@@ -449,12 +444,11 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
             // Flush any samples buffered by the speed processor.
             flushSpeedProcessor(outputStream)
 
-            outputStream.flush()
+            // Update WAV header with actual sizes
+            updateWavHeader(outputStream)
+
             outputStream.close()
             outputStream = null
-
-            // Update WAV header with actual sizes
-            updateWavHeader()
 
             onProgress(1.0)
 
@@ -517,7 +511,7 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
      * Note: WAV files are limited to ~4GB due to unsigned 32-bit size fields in the RIFF spec.
      * If the file exceeds this, the header size fields are clamped to 0xFFFFFFFF.
      */
-    private fun updateWavHeader() {
+    private fun updateWavHeader(outputStream: FileOutputStream) {
         // RIFF chunk sizes are unsigned 32-bit; clamp to 0xFFFFFFFF (~4GB).
         // .toInt() gives the correct bit pattern for ByteBuffer.putInt.
         val safeSizeForHeader = if (totalDataSize > 0xFFFFFFFFL) {
@@ -526,24 +520,15 @@ class WavFileWriter(private val outputFile: File, private val speed: Float = 1.0
             totalDataSize.toInt()
         }
 
-        RandomAccessFile(outputFile, "rw").use { raf ->
-            // Update file size at byte 4 (RIFF chunk size = 36 + data size)
-            // RIFF chunk size = file size - 8 bytes
-            raf.seek(4L)
-            val riffSize = 36 + safeSizeForHeader
-            raf.write(ByteBuffer.allocate(4).apply {
-                order(ByteOrder.LITTLE_ENDIAN)
-                putInt(riffSize)
-                flip()
-            }.array())
-
-            // Update data size at byte 40 (data chunk size)
-            raf.seek(40L)
-            raf.write(ByteBuffer.allocate(4).apply {
-                order(ByteOrder.LITTLE_ENDIAN)
-                putInt(safeSizeForHeader)
-                flip()
-            }.array())
+        fun writeIntAt(position: Long, value: Int) {
+            val bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value)
+            bytes.flip()
+            outputStream.channel.write(bytes, position)
         }
+        // Update file size at byte 4 (RIFF chunk size = 36 + data size)
+        // RIFF chunk size = file size - 8 bytes
+        writeIntAt(4L, 36 + safeSizeForHeader)
+        // Update data size at byte 40 (data chunk size)
+        writeIntAt(40L, safeSizeForHeader)
     }
 }

@@ -19,9 +19,13 @@ class ExportOutput(val file: File) {
 
     /** Opens the file for writing, emptying it. Fails once it was discarded. */
     @Throws(FileNotFoundException::class)
-    fun open(): FileOutputStream = synchronized(lock) {
+    fun open(): FileOutputStream = open { FileOutputStream(it) }
+
+    /** As above, for a writer that opens the file by itself, in [opener]. */
+    @Throws(FileNotFoundException::class)
+    fun <T> open(opener: (File) -> T): T = synchronized(lock) {
         if (discarded) throw FileNotFoundException("The export to $file was discarded")
-        FileOutputStream(file).also { opened = true }
+        opener(file).also { opened = true }
     }
 
     /**
