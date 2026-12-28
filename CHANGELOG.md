@@ -1,6 +1,10 @@
 ## 2.67.3
 - **FIX**(iOS, macOS): `getThumbnails` and `getThumbnailStream` no longer fill the memory when the CPU is busy. Every frame was decoded at the size of the video, and the decoder ran ahead of the compression without a limit, so a request of 500 thumbnails of a 1080p video could take over 2 GB and iOS ended the app. Requests for more than four frames are now decoded at twice the size of the thumbnail, in groups of about 64 MB or at least four frames. The thumbnails keep their size. Many large thumbnails of a video with few key frames take longer, because every group starts at a key frame again. Before iOS 16 and macOS 13 only the size of the frames is limited.
 
+## 2.67.2
+- **FIX**(android): Cancelling a render whose codec is stuck, or its stall watchdog ending it, no longer freezes the app for 5 seconds or longer. Both return at once, and the next export starts as soon as the encoder is free, after 10 seconds at the latest.
+- **FIX**(android): A cancelled or stalled `renderVideoToFile` no longer leaves its partial file at the output path.
+
 ## 2.67.1
 - **FIX**(android): `VideoRenderData.maxFrameRate` works with two or more `videoSegments` of one size. Such a render failed with `RENDER_ERROR`, because Media3's own frame dropper draws into a texture it has already deleted once the second clip starts. A clip's last frame now follows the same rule as the others, so a clip at or below the cap keeps it. It was always dropped before.
 - **FIX**(iOS, macOS): A segment whose aspect ratio differs from the frame is centered in it on black, as on Android and as in a `VideoComposition` with `SegmentFit.contain`. It sat in the top left corner with the last picture of the clip before it still visible around it. Image layers stay on the segment's own picture, and a crop now takes the part of the segment that lies there in the centered frame. Android still measures a crop in each segment's own pixels.
