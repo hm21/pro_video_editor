@@ -269,8 +269,8 @@ class ThumbnailGenerator {
   /// Limits `generator` to the size `count` thumbnails need.
   ///
   /// Returns `nil`, and leaves the frames at full size, for a few thumbnails,
-  /// which are not worth the extra frame it takes, and for a video without a
-  /// readable frame.
+  /// which are not worth the extra frame it takes, and for a video whose start
+  /// cannot be decoded.
   private static func limitFrameSize(
     of generator: AVAssetImageGenerator, count: Int, config: ThumbnailConfig
   ) async -> FrameScaling? {
@@ -432,6 +432,9 @@ class ThumbnailGenerator {
     // This API takes all times at once, so only the size of the frames can be
     // limited.
     let scaling = await limitFrameSize(of: generator, count: distinctCount, config: config)
+
+    // A cancel that landed during that frame had no other request to stop.
+    guard !Task.isCancelled else { return times.map { _ in Data() } }
 
     return await withCheckedContinuation { continuation in
       let lock = NSLock()

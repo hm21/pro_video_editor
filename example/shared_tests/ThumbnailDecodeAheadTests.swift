@@ -64,6 +64,22 @@ final class ThumbnailFrameScalingTests: XCTestCase {
     XCTAssertEqual(full.maximumSize, .zero)
   }
 
+  /// The generator may round a scaled frame down, which must not cost the
+  /// thumbnail a pixel.
+  func testARoundedFrameStillGivesTheExactThumbnail() throws {
+    let filling = scaling(of: portrait)
+    XCTAssertEqual(
+      filling.outputSize(for: try image(width: 287, height: 511)), CGSize(width: 144, height: 256))
+    XCTAssertNil(filling.outputSize(for: try image(width: 512, height: 288)), "another shape")
+  }
+
+  private func image(width: Int, height: Int) throws -> CGImage {
+    let context = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    return try XCTUnwrap(context?.makeImage())
+  }
+
   func testAGroupHoldsFewerFramesTheLargerTheyAre() {
     let large = thumbnailConfig(width: 4320, height: 7680)
     let strip = scaling(of: portrait).framesPerRequest
@@ -150,7 +166,7 @@ final class ThumbnailDecodeAheadTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: url) }
 
     var entries = palette.indices.flatMap { second in
-      [0.2, 0.4, 0.6, 0.8].map {
+      stride(from: 0.1, to: 0.95, by: 0.1).map {
         (us: Int64((Double(second) + $0) * 1_000_000), color: second)
       }
     }
@@ -159,11 +175,12 @@ final class ThumbnailDecodeAheadTests: XCTestCase {
     // Thumbnails as large as the video make the groups small.
     let config = thumbnailConfig(
       path: url.path, width: 960, height: 540, timestampsUs: entries.map(\.us))
+    let distinct = Set(entries.map(\.us)).count
     XCTAssertLessThan(
       ThumbnailGenerator.FrameScaling(
         picture: CGSize(width: 960, height: 540), bytesPerPixel: 4, config: config
-      ).framesPerRequest,
-      entries.count)
+      ).framesPerRequest * 2,
+      distinct, "three groups")
 
     var seen: [Int] = []
     let error = stream(config) { indices, data in
@@ -219,6 +236,29 @@ final class ThumbnailDecodeAheadTests: XCTestCase {
     }
     wait(for: [done], timeout: 60)
     return generator.maximumSize
+  }
+
+  /// The callback API does not know about tasks, so a cancel that lands while the
+  /// size is read has to be noticed before the request starts.
+  func testTheCallbackPathDoesNotStartAfterACancel() throws {
+    let url = try ThumbnailTimestampFixture.makeColorVideo(
+      colors: Array(ThumbnailTimestampFixture.palette.prefix(1)))
+    defer { try? FileManager.default.removeItem(at: url) }
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    let times = (0..<12).map {
+      NSValue(time: CMTime(value: CMTimeValue($0) * 50_000, timescale: 1_000_000))
+    }
+
+    let done = expectation(description: "the request ends")
+    Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      let thumbnails = await ThumbnailGenerator.generateThumbnailDataConcurrent(
+        generator: generator, times: times, config: thumbnailConfig(path: url.path),
+        onProgress: { _ in }, onFrame: { _, _, _ in XCTFail("a frame after the cancel") })
+      XCTAssertEqual(thumbnails, Array(repeating: Data(), count: times.count))
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
   }
 
   /// The generator skips the disabled landscape track and turns the other one
