@@ -277,6 +277,7 @@ class ExtractAudio(private val context: Context) {
 
         val outputFile =
             config.outputPath?.let(::File) ?: temporaryOutputFile(config.getExtension())
+        val output = ExportOutput(outputFile)
 
         // Run extraction in background thread
         Thread {
@@ -301,10 +302,7 @@ class ExtractAudio(private val context: Context) {
                 val outputFormat = determineOutputFormat(config.format)
 
                 // Initialize muxer
-                muxer = MediaMuxer(
-                    outputFile.absolutePath,
-                    outputFormat
-                )
+                muxer = output.open { MediaMuxer(it.absolutePath, outputFormat) }
 
                 // Add audio track to muxer
                 val muxerTrackIndex = muxer.addTrack(audioFormat)
@@ -427,12 +425,12 @@ class ExtractAudio(private val context: Context) {
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error extracting audio: ${e.message}", e)
+                // Clean up output file on error. Before the report, which a
+                // retry at the same path may follow at once: stopping the muxer
+                // below still writes to the file.
+                output.discard()
                 mainHandler.post {
                     onError(e)
-                }
-                // Clean up output file on error
-                if (config.outputPath == null && outputFile.exists()) {
-                    outputFile.delete()
                 }
             } finally {
                 // Clean up resources
@@ -454,9 +452,11 @@ class ExtractAudio(private val context: Context) {
         // Return cancellation handle. The extraction thread notices the flag,
         // cleans up and reports; the callbacks it has already posted stay
         // queued — clearing them here could drop that report, and the caller
-        // waits for it before it starts a job under the same id.
+        // waits for it before it starts a job under the same id. Until then it
+        // may still open or write the file, which is therefore taken away.
         return AudioExtractJobHandle {
             shouldStop.set(true)
+            output.discard()
         }
     }
 

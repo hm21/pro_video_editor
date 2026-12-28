@@ -54,7 +54,9 @@ void main() {
   /// Attach it before cancelling: a cancelled job answers before the cancel
   /// does, so a handler attached afterwards finds the future already failed
   /// and the cancellation surfaces as an unhandled error instead.
-  Future<void> expectCancelledOrDone(
+  ///
+  /// Completes with whether it was cancelled.
+  Future<bool> expectCancelledOrDone(
     Future<Object?> future,
     String what,
   ) async {
@@ -69,6 +71,7 @@ void main() {
         reason: '$what must fail as a cancellation, not as $error',
       );
     }
+    return error != null;
   }
 
   testWidgets('concurrent tasks keep progress streams isolated', (
@@ -355,6 +358,30 @@ void main() {
           await started.timeout(const Duration(seconds: 10));
           await expectUndisturbed(paths, 'a restart at ${ms}ms');
         }
+
+        // With nothing after it, a cancelled export leaves no file behind. Of a
+        // split that is the second half: the first stays once it is complete.
+        final cancelledPaths = <int, String>{};
+        for (final ms in cancelDelays) {
+          final paths = pathsOf('alone-$ms');
+          final id = 'alone-${folder.hashCode}-$ms';
+          final settled = expectCancelledOrDone(
+            cancelled(id, paths),
+            'an export cancelled after ${ms}ms',
+          );
+          await Future<void>.delayed(Duration(milliseconds: ms));
+          await cancelIgnoringNotFound(id).timeout(const Duration(seconds: 5));
+          if (await settled) cancelledPaths[ms] = paths.last;
+        }
+        // Long enough for an export that opens its file only after the cancel.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        for (final MapEntry(key: ms, value: path) in cancelledPaths.entries) {
+          expect(
+            await File(path).exists(),
+            isFalse,
+            reason: 'a cancel at ${ms}ms left a partial file',
+          );
+        }
       }
 
       testWidgets('split', (tester) async {
@@ -409,6 +436,8 @@ void main() {
       });
 
       for (final (name, format, speed) in [
+        // Copies the samples through a MediaMuxer, without a Transformer.
+        ('audio extraction', AudioFormat.m4a, 1.0),
         ('audio extraction at 2x', AudioFormat.m4a, 2.0),
         ('audio extraction to WAV', AudioFormat.wav, 1.0),
       ]) {
