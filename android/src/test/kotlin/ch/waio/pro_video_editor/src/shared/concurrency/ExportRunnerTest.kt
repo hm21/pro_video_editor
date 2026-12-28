@@ -277,7 +277,7 @@ internal class ExportRunnerTest {
         }
     }
 
-    /** What the render does with the gate, with a codec that never answers. */
+    /** What render and split do with the gate, with a codec that never answers. */
     @Test
     fun theNextExportStartsOnceAStuckOneIsGivenUpOn() {
         val guard = ExportGateGuard()
@@ -286,7 +286,7 @@ internal class ExportRunnerTest {
         settle()
         ExportGate.acquire { events += "next export" }
 
-        runner.cancel(guard::release)
+        guard.releaseAfterCancelling(runner)
         main.run(9_999)
         assertTrue(events.isEmpty(), "the stuck export may still hold the encoder")
         main.run(1)

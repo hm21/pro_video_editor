@@ -471,7 +471,7 @@ class RenderVideo(private val context: Context) {
             // returns can still be touched by an export that is slow to stop.
             outputRef.get()?.discard()
             loudnessScratchRef.get()?.discard()
-            cancelExport(runnerRef.get(), exportGate)
+            exportGate.releaseAfterCancelling(runnerRef.get())
             // A cancelled export reports nothing, so no terminal callback will
             // run — clean up here so a cancelled render does not leak its
             // pre-rendered audio WAV temps.
@@ -489,14 +489,6 @@ class RenderVideo(private val context: Context) {
             val runner = runnerRef.get()
             if (runner == null) report() else runner.cancel(report)
         }
-    }
-
-    /**
-     * Cancels [runner], if the export got that far, and hands the encoder slot
-     * on once its codecs are free, or after the runner's release limit.
-     */
-    private fun cancelExport(runner: ExportRunner?, exportGate: ExportGateGuard) {
-        if (runner == null) exportGate.release() else runner.cancel(exportGate::release)
     }
 
     /**
@@ -1133,7 +1125,7 @@ class RenderVideo(private val context: Context) {
             shouldStopPolling.set(true)
             // Before the report: a retry at the same path may follow it at once.
             output.discard()
-            cancelExport(runner, exportGate)
+            exportGate.releaseAfterCancelling(runner)
             cleanupAudioTempFiles(audioTempFilesRef.get())
             val seconds = RENDER_STALL_TIMEOUT_MS / 1000
             val message = String.format(

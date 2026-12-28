@@ -106,4 +106,17 @@ internal class ExportGateTest {
         assertTrue(shouldStayQueued)
         ExportGate.release()
     }
+
+    @Test
+    fun guardOfAJobWithoutAnExportReleasesAtOnce() {
+        val guard = ExportGateGuard()
+        ExportGate.acquire { guard.markHeld() }
+
+        guard.releaseAfterCancelling(null)
+
+        var nextRan = false
+        ExportGate.acquire { nextRan = true }
+        assertTrue(nextRan, "there was no export whose teardown to wait for")
+        ExportGate.release()
+    }
 }

@@ -19,14 +19,14 @@ import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
 import applyBitrate
+import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
 import ch.waio.pro_video_editor.src.features.render.models.RenderJobHandle
 import ch.waio.pro_video_editor.src.features.stopmotion.models.StopMotionConfig
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportRunner
+import ch.waio.pro_video_editor.src.shared.concurrency.transformerRunner
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.ImageOrientation
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -65,7 +65,7 @@ class StopMotionGenerator(private val context: Context) {
     ): RenderJobHandle {
         val mainHandler = Handler(Looper.getMainLooper())
         val shouldStopPolling = AtomicBoolean(false)
-        val transformerRef = AtomicReference<Transformer?>(null)
+        val runnerRef = AtomicReference<ExportRunner?>(null)
         val tempFiles = mutableListOf<File>()
 
         // Determine output file location.
@@ -74,6 +74,7 @@ class StopMotionGenerator(private val context: Context) {
         } else {
             File(context.cacheDir, "stopmotion_${System.currentTimeMillis()}.mp4")
         }
+        val output = ExportOutput(outputFile)
 
         val cleanupTempFrames: () -> Unit = {
             synchronized(tempFiles) {
@@ -92,7 +93,7 @@ class StopMotionGenerator(private val context: Context) {
         }
 
         // Prepare frames (decode + write normalized JPEGs) off the main thread,
-        // then build and start the transformer on the main thread.
+        // then start the export on the main thread.
         Thread {
             try {
                 val frameRate = config.frameRate.roundToInt().coerceAtLeast(1)
@@ -182,10 +183,10 @@ class StopMotionGenerator(private val context: Context) {
                     startTransformer(
                         config = config,
                         composition = composition,
-                        outputFile = outputFile,
+                        output = output,
                         mainHandler = mainHandler,
                         shouldStopPolling = shouldStopPolling,
-                        transformerRef = transformerRef,
+                        runnerRef = runnerRef,
                         cleanupTempFrames = cleanupTempFrames,
                         onProgress = transformProgress,
                         onComplete = onComplete,
@@ -201,15 +202,22 @@ class StopMotionGenerator(private val context: Context) {
 
         return RenderJobHandle {
             shouldStopPolling.set(true)
+            // First of all, so that nothing written to the output path once this
+            // returns can still be touched by an export that is slow to stop.
+            output.discard()
             mainHandler.post {
-                runCatching { transformerRef.get()?.cancel() }
                 cleanupTempFrames()
-                if (config.outputPath == null) runCatching { outputFile.delete() }
-                // Transformer.cancel() is listener-silent and the preparation
-                // thread stops without a word, so this is the job's only
-                // report of its end — the caller holds a job restarted under
-                // this id until it arrives.
-                onError(CancellationException("Stop-motion render canceled"))
+                // A cancelled export reports nothing and the preparation thread
+                // stops without a word, so this is the job's only report of its
+                // end — the caller holds a job restarted under this id until it
+                // arrives. It waits for the teardown, as such a job needs the
+                // encoder again and nothing else here keeps it from coming too
+                // early.
+                val report = {
+                    onError(CancellationException("Stop-motion render canceled"))
+                }
+                val runner = runnerRef.get()
+                if (runner == null) report() else runner.cancel(report)
             }
         }
     }
@@ -217,67 +225,59 @@ class StopMotionGenerator(private val context: Context) {
     private fun startTransformer(
         config: StopMotionConfig,
         composition: Composition,
-        outputFile: File,
+        output: ExportOutput,
         mainHandler: Handler,
         shouldStopPolling: AtomicBoolean,
-        transformerRef: AtomicReference<Transformer?>,
+        runnerRef: AtomicReference<ExportRunner?>,
         cleanupTempFrames: () -> Unit,
         onProgress: (Double) -> Unit,
         onComplete: (ByteArray?) -> Unit,
         onError: (Throwable) -> Unit
     ) {
+        val outputFile = output.file
         val encoderFactoryBuilder = DefaultEncoderFactory.Builder(context)
             .setEnableFallback(true)
         applyBitrate(encoderFactoryBuilder, MimeTypes.VIDEO_H264, config.bitrate)
 
-        val transformer = Transformer.Builder(context)
-            .setEncoderFactory(encoderFactoryBuilder.build())
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, result: ExportResult) {
-                    shouldStopPolling.set(true)
-                    onProgress(1.0)
-                    try {
-                        if (config.outputPath != null) {
-                            onComplete(null)
-                        } else {
-                            onComplete(outputFile.readBytes())
-                        }
-                    } catch (e: Exception) {
-                        onError(e)
-                    } finally {
-                        cleanupTempFrames()
-                        if (config.outputPath == null) outputFile.delete()
+        val runner = transformerRunner(context, composition, outputFile.absolutePath) {
+            setEncoderFactory(encoderFactoryBuilder.build())
+            setVideoMimeType(MimeTypes.VIDEO_H264)
+            setMuxerFactory(ConfigurableInAppMp4Muxer.Factory(output, keepMetadata = true))
+        }
+        runnerRef.set(runner)
+        runner.start(
+            onCompleted = {
+                shouldStopPolling.set(true)
+                onProgress(1.0)
+                try {
+                    if (config.outputPath != null) {
+                        onComplete(null)
+                    } else {
+                        onComplete(outputFile.readBytes())
                     }
-                }
-
-                override fun onError(
-                    composition: Composition,
-                    result: ExportResult,
-                    exception: ExportException
-                ) {
-                    shouldStopPolling.set(true)
+                } catch (e: Exception) {
+                    onError(e)
+                } finally {
                     cleanupTempFrames()
                     if (config.outputPath == null) outputFile.delete()
-                    onError(exception)
                 }
-            })
-            .build()
-        transformerRef.set(transformer)
-
-        transformer.start(composition, outputFile.absolutePath)
+            },
+            onError = { error ->
+                shouldStopPolling.set(true)
+                cleanupTempFrames()
+                if (config.outputPath == null) outputFile.delete()
+                onError(error)
+            },
+        )
 
         // Media3's image-to-video export usually can't report intra-export
-        // progress (getProgress returns PROGRESS_STATE_UNAVAILABLE for image
-        // input), and the previous loop also stopped polling on the initial
-        // PROGRESS_STATE_NOT_STARTED. Together that froze the bar for the whole
-        // encode and then snapped it to 100% via onCompleted.
+        // progress (it is not trackable for image input), which froze the bar
+        // for the whole encode and then snapped it to 100% via onCompleted.
         //
         // Drive a smooth, monotonic time-based estimate that eases toward — but
         // never reaches — 100% while polling, and prefer the real Media3 value
         // whenever it becomes available. Completion (1.0) is owned by the
-        // listener's onCompleted.
-        val progressHolder = ProgressHolder()
+        // runner's onCompleted.
         val encodeStartMs = SystemClock.elapsedRealtime()
         // More frames → longer expected encode → slower easing, so the estimate
         // stays roughly in step with the real work instead of racing ahead.
@@ -288,15 +288,9 @@ class StopMotionGenerator(private val context: Context) {
             override fun run() {
                 if (shouldStopPolling.get()) return
 
-                val state = transformer.getProgress(progressHolder)
-                val realProgress =
-                    if (state == Transformer.PROGRESS_STATE_AVAILABLE &&
-                        progressHolder.progress >= 0
-                    ) {
-                        progressHolder.progress / 100.0
-                    } else {
-                        null
-                    }
+                val realProgress = runner.takeProgress()
+                    ?.takeIf { it.trackable && it.percent >= 0 }
+                    ?.let { it.percent / 100.0 }
 
                 val elapsedMs = (SystemClock.elapsedRealtime() - encodeStartMs).toDouble()
                 val estimated = 1.0 - exp(-elapsedMs / easingTauMs)

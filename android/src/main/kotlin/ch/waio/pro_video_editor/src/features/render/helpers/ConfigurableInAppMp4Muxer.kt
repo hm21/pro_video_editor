@@ -30,7 +30,8 @@ import java.util.Locale
 @UnstableApi
 class ConfigurableInAppMp4Muxer private constructor(
     private val muxer: Mp4Muxer,
-    private val videoDurationUs: Long
+    private val videoDurationUs: Long,
+    private val keepMetadata: Boolean,
 ) : Muxer {
 
     private val metadataEntries: MutableSet<Metadata.Entry> = LinkedHashSet()
@@ -44,11 +45,15 @@ class ConfigurableInAppMp4Muxer private constructor(
     /**
      * Factory for ConfigurableInAppMp4Muxer. Writes to [output], which has to
      * be the path the transformer is started with.
+     *
+     * [keepMetadata] passes on what the source says about itself, such as its
+     * date and place, as Media3's own default muxer does.
      */
     class Factory(
         private val output: ExportOutput,
         private val attemptStreamableOutput: Boolean = true,
-        private val videoDurationUs: Long = C.TIME_UNSET
+        private val videoDurationUs: Long = C.TIME_UNSET,
+        private val keepMetadata: Boolean = false,
     ) : Muxer.Factory {
 
         override fun create(path: String): ConfigurableInAppMp4Muxer {
@@ -64,7 +69,7 @@ class ConfigurableInAppMp4Muxer private constructor(
 
             val muxer = builder.build()
 
-            return ConfigurableInAppMp4Muxer(muxer, videoDurationUs)
+            return ConfigurableInAppMp4Muxer(muxer, videoDurationUs, keepMetadata)
         }
 
         override fun getSupportedSampleMimeTypes(trackType: Int): ImmutableList<String> {
@@ -113,8 +118,9 @@ class ConfigurableInAppMp4Muxer private constructor(
     }
 
     override fun addMetadataEntry(metadataEntry: Metadata.Entry) {
-        // Only keep orientation data, strip all other metadata (GPS, date, etc.)
-        if (metadataEntry is Mp4OrientationData) {
+        // Unless told otherwise, only keep orientation data and strip all other
+        // metadata (GPS, date, etc.)
+        if (keepMetadata || metadataEntry is Mp4OrientationData) {
             if (MuxerUtil.isMetadataSupported(metadataEntry)) {
                 metadataEntries.add(metadataEntry)
             }

@@ -1,3 +1,7 @@
+## 2.67.3
+- **FIX**(android): Cancelling a video split, a stop-motion video, an audio extraction or an audio merge whose codec is stuck, or a split's watchdog ending it, no longer freezes the app.
+- **FIX**(android): A cancelled one leaves no partial file, and no longer deletes or overwrites the file of a new export to the same path.
+
 ## 2.67.2
 - **FIX**(android): Cancelling a render whose codec is stuck, or its stall watchdog ending it, no longer freezes the app for 5 seconds or longer. Both return at once, and the next export starts as soon as the encoder is free, after 10 seconds at the latest.
 - **FIX**(android): A cancelled or stalled `renderVideoToFile` no longer leaves its partial file at the output path.

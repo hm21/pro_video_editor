@@ -25,11 +25,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * **Threading contract:** [acquire]/[release] must be called on the main
  * [android.os.Looper], because [release] runs the next waiter's [onGranted]
  * synchronously on the calling thread and that callback touches the job's state
- * there, or, in the split, its Media3 `Transformer` (which requires its
- * Looper). This holds throughout the plugin: every export terminal runs on the
- * main Looper (Media3 listeners and the [ExportRunner] callbacks, the progress
- * poll loop; the split's off-thread diagnostics probe posts delivery back), and
+ * there. This holds throughout the plugin: every export terminal runs on the
+ * main Looper (the [ExportRunner] callbacks and the progress poll loops), and
  * cancellation arrives via the MethodChannel handler, which is the main thread.
+ * Only the Media3 `Transformer` itself lives elsewhere, on its runner's thread.
  * The gate stays framework-agnostic (no `Handler`) so it remains JVM-unit-
  * testable; the main-Looper guarantee is the caller's responsibility.
  */
@@ -99,5 +98,13 @@ class ExportGateGuard {
     /** Releases the slot once, iff it was held and not yet released. */
     fun release() {
         if (held.get() && released.compareAndSet(false, true)) ExportGate.release()
+    }
+
+    /**
+     * Cancels [runner], if the export got that far, and releases the slot once
+     * its codecs are free, or after the runner's release limit.
+     */
+    fun releaseAfterCancelling(runner: ExportRunner?) {
+        if (runner == null) release() else runner.cancel(::release)
     }
 }
