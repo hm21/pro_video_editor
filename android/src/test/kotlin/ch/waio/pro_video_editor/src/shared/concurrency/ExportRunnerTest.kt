@@ -1,5 +1,6 @@
 package ch.waio.pro_video_editor.src.shared.concurrency
 
+import ch.waio.pro_video_editor.src.shared.JobRegistry
 import java.util.PriorityQueue
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -295,5 +296,30 @@ internal class ExportRunnerTest {
         settle()
         ExportGate.acquire { events += "third export" }
         assertEquals(listOf("next export"), events)
+    }
+
+    /**
+     * What the render does with its registry. The restarted job's pre-render
+     * stages do not wait for the gate, so its start has to wait for the codecs.
+     */
+    @Test
+    fun aRestartUnderACancelledIdWaitsForTheTeardown() {
+        lateinit var jobs: JobRegistry<ExportRunner>
+        jobs = JobRegistry { job -> job.cancel { jobs.settle("x", job) } }
+        jobs.start("x", runner, ::start)
+        settle()
+
+        jobs.cancel("x")
+        val restarted = ExportRunner(FakeQueue(), FakeQueue(), FakeEngine())
+        jobs.start("x", restarted) { events += "restart" }
+        engine.onCancel = {
+            main.run()
+            assertTrue(events.isEmpty(), "restarted while the teardown still ran")
+        }
+        main.run(9_999)
+        assertTrue(events.isEmpty(), "restarted before the teardown began")
+
+        settle()
+        assertEquals(listOf("restart"), events)
     }
 }

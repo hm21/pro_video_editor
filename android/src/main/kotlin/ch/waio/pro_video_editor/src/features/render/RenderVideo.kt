@@ -482,9 +482,12 @@ class RenderVideo(private val context: Context) {
             // Nothing else will report this job's end: the transformer is
             // silent and its queued callbacks are gone. Say so — the caller
             // holds a job restarted under this id until the cancelled one has
-            // reported. It need not wait for the transformer's teardown, which
-            // can no longer reach that job's file; the gate waits for it.
-            onError(CancellationException("Render canceled"))
+            // reported. Like the gate, that waits for the codecs: the restarted
+            // job's pre-render stages do not go through the gate, and without a
+            // codec they drop a transition or play a reversed clip forward.
+            val report = { onError(CancellationException("Render canceled")) }
+            val runner = runnerRef.get()
+            if (runner == null) report() else runner.cancel(report)
         }
     }
 
