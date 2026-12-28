@@ -495,19 +495,17 @@ class BitrateCappedExporterHeldFrameTests: XCTestCase {
         AVVideoWidthKey: 320,
         AVVideoHeightKey: 240,
       ])
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-      assetWriterInput: input,
-      sourcePixelBufferAttributes: [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-        kCVPixelBufferWidthKey as String: 320,
-        kCVPixelBufferHeightKey as String: 240,
-      ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input)
     writer.add(input)
     XCTAssertTrue(writer.startWriting())
     writer.startSession(atSourceTime: .zero)
     for frame in 0..<30 {
+      // Not from the adaptor's pool: that fails or crashes in CoreVideo about
+      // once in several hundred runs.
       var buffer: CVPixelBuffer?
-      CVPixelBufferPoolCreatePixelBuffer(nil, try XCTUnwrap(adaptor.pixelBufferPool), &buffer)
+      CVPixelBufferCreate(
+        nil, 320, 240, kCVPixelFormatType_32BGRA,
+        [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &buffer)
       let pixels = try XCTUnwrap(buffer)
       CVPixelBufferLockBaseAddress(pixels, [])
       memset(
