@@ -49,6 +49,25 @@ internal class ExportOutputTest {
         assertEquals("the next export", file.readText())
     }
 
+    /** Android's MediaMuxer, for one, takes a path and empties the file there. */
+    @Test
+    fun aWriterThatOpensTheFileItselfIsKeptOutOnceDiscarded() {
+        val stuck = ExportOutput(file)
+        stuck.discard()
+        file.writeText("the next export")
+
+        assertFailsWith<FileNotFoundException> { stuck.open { it.writeText("") } }
+        assertEquals("the next export", file.readText())
+    }
+
+    @Test
+    fun discardRemovesWhatAWriterThatOpensTheFileItselfWrote() {
+        val output = ExportOutput(file)
+        output.open { it.writeText("half the audio") }
+        output.discard()
+        assertFalse(file.exists())
+    }
+
     @Test
     fun discardLeavesAFileTheExportNeverOpened() {
         file.writeText("an earlier export")

@@ -12,16 +12,16 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import ch.waio.pro_video_editor.src.features.audio.models.AudioExtractConfig
 import ch.waio.pro_video_editor.src.features.audio.models.AudioExtractJobHandle
+import ch.waio.pro_video_editor.src.features.render.helpers.ConfigurableInAppMp4Muxer
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportRunner
+import ch.waio.pro_video_editor.src.shared.concurrency.transformerRunner
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.contentDataSource
 import ch.waio.pro_video_editor.src.shared.media.contentUri
 import java.io.File
@@ -123,6 +123,7 @@ class ExtractAudio(private val context: Context) {
         val mainHandler = Handler(Looper.getMainLooper())
 
         val outputFile = config.outputPath?.let(::File) ?: temporaryOutputFile("wav")
+        val output = ExportOutput(outputFile)
 
         // Run extraction in background thread
         Thread {
@@ -187,7 +188,7 @@ class ExtractAudio(private val context: Context) {
 
                 // Create WAV writer (handles both compressed and PCM audio,
                 // and applies a pitch-preserving speed change when requested)
-                wavWriter = WavFileWriter(outputFile, config.speed)
+                wavWriter = WavFileWriter(output, config.speed)
 
                 mainHandler.post { onProgress(0.0) }
                 
@@ -206,7 +207,6 @@ class ExtractAudio(private val context: Context) {
 
                 // Check if cancelled
                 if (shouldStop.get()) {
-                    outputFile.delete()
                     throw InterruptedException("Extraction cancelled by user")
                 }
 
@@ -235,12 +235,10 @@ class ExtractAudio(private val context: Context) {
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error extracting WAV audio: ${e.message}", e)
+                // Clean up output file on error
+                output.discard()
                 mainHandler.post {
                     onError(e)
-                }
-                // Clean up output file on error
-                if (outputFile.exists()) {
-                    outputFile.delete()
                 }
             } finally {
                 try {
@@ -252,11 +250,16 @@ class ExtractAudio(private val context: Context) {
         }.start()
 
         // Return cancellation handle. The extraction thread notices the flag,
-        // cleans up and reports; the callbacks it has already posted stay
-        // queued — clearing them here could drop that report, and the caller
-        // waits for it before it starts a job under the same id.
+        // lets go of its decoder and reports, which the caller waits for before
+        // it starts a job under the same id. With a stuck decoder the thread
+        // never gets to look, so its file is taken away from it, and past the
+        // limit its end is reported here.
         return AudioExtractJobHandle {
             shouldStop.set(true)
+            output.discard()
+            mainHandler.postDelayed({
+                onError(InterruptedException("Extraction cancelled by user"))
+            }, ExportRunner.RELEASE_LIMIT_MS)
         }
     }
 
@@ -274,6 +277,7 @@ class ExtractAudio(private val context: Context) {
 
         val outputFile =
             config.outputPath?.let(::File) ?: temporaryOutputFile(config.getExtension())
+        val output = ExportOutput(outputFile)
 
         // Run extraction in background thread
         Thread {
@@ -298,10 +302,7 @@ class ExtractAudio(private val context: Context) {
                 val outputFormat = determineOutputFormat(config.format)
 
                 // Initialize muxer
-                muxer = MediaMuxer(
-                    outputFile.absolutePath,
-                    outputFormat
-                )
+                muxer = output.open { MediaMuxer(it.absolutePath, outputFormat) }
 
                 // Add audio track to muxer
                 val muxerTrackIndex = muxer.addTrack(audioFormat)
@@ -424,12 +425,12 @@ class ExtractAudio(private val context: Context) {
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error extracting audio: ${e.message}", e)
+                // Clean up output file on error. Before the report, which a
+                // retry at the same path may follow at once: stopping the muxer
+                // below still writes to the file.
+                output.discard()
                 mainHandler.post {
                     onError(e)
-                }
-                // Clean up output file on error
-                if (config.outputPath == null && outputFile.exists()) {
-                    outputFile.delete()
                 }
             } finally {
                 // Clean up resources
@@ -451,9 +452,11 @@ class ExtractAudio(private val context: Context) {
         // Return cancellation handle. The extraction thread notices the flag,
         // cleans up and reports; the callbacks it has already posted stay
         // queued — clearing them here could drop that report, and the caller
-        // waits for it before it starts a job under the same id.
+        // waits for it before it starts a job under the same id. Until then it
+        // may still open or write the file, which is therefore taken away.
         return AudioExtractJobHandle {
             shouldStop.set(true)
+            output.discard()
         }
     }
 
@@ -474,10 +477,11 @@ class ExtractAudio(private val context: Context) {
         val mainHandler = Handler(Looper.getMainLooper())
         val shouldStopPolling = AtomicBoolean(false)
         val canceled = AtomicBoolean(false)
-        val transformerRef = AtomicReference<Transformer?>(null)
+        val runnerRef = AtomicReference<ExportRunner?>(null)
 
         val outputFile =
             config.outputPath?.let(::File) ?: temporaryOutputFile(config.getExtension())
+        val output = ExportOutput(outputFile)
 
         fun cleanupOnFailure() {
             if (config.outputPath == null && outputFile.exists()) {
@@ -486,8 +490,7 @@ class ExtractAudio(private val context: Context) {
         }
 
         // Run the audio-track pre-check off the main thread, then start the
-        // Transformer (which must run on a thread with a Looper) on the main
-        // thread, mirroring the render pipeline.
+        // export from the main thread, mirroring the render pipeline.
         Thread {
             var probe: MediaExtractor? = null
             val hasAudio: Boolean
@@ -532,67 +535,49 @@ class ExtractAudio(private val context: Context) {
                         .setEffects(Effects(listOf<AudioProcessor>(sonic), emptyList()))
                         .build()
 
-                    val transformer = Transformer.Builder(context)
-                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                        .addListener(object : Transformer.Listener {
-                            override fun onCompleted(
-                                composition: Composition,
-                                result: ExportResult
-                            ) {
-                                shouldStopPolling.set(true)
-                                onProgress(1.0)
-                                try {
-                                    if (config.outputPath != null) {
-                                        onComplete(null)
-                                    } else {
-                                        onComplete(outputFile.readBytes())
-                                    }
-                                } catch (e: Exception) {
-                                    onError(e)
-                                } finally {
-                                    if (config.outputPath == null) outputFile.delete()
-                                }
-                            }
-
-                            override fun onError(
-                                composition: Composition,
-                                result: ExportResult,
-                                exception: ExportException
-                            ) {
-                                shouldStopPolling.set(true)
-                                cleanupOnFailure()
-                                onError(exception)
-                            }
-                        })
-                        .build()
-
-                    transformerRef.set(transformer)
-                    if (canceled.get()) {
-                        transformer.cancel()
-                        cleanupOnFailure()
-                        return@post
-                    }
-
-                    // Transformer fails if the destination already exists.
                     if (outputFile.exists()) outputFile.delete()
 
                     onProgress(0.0)
-                    transformer.start(editedMediaItem, outputFile.absolutePath)
+                    val runner = transformerRunner(
+                        context, editedMediaItem, outputFile.absolutePath
+                    ) {
+                        setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        setMuxerFactory(
+                            ConfigurableInAppMp4Muxer.Factory(output, keepMetadata = true)
+                        )
+                    }
+                    runnerRef.set(runner)
+                    runner.start(
+                        onCompleted = {
+                            shouldStopPolling.set(true)
+                            onProgress(1.0)
+                            try {
+                                if (config.outputPath != null) {
+                                    onComplete(null)
+                                } else {
+                                    onComplete(outputFile.readBytes())
+                                }
+                            } catch (e: Exception) {
+                                onError(e)
+                            } finally {
+                                if (config.outputPath == null) outputFile.delete()
+                            }
+                        },
+                        onError = { error ->
+                            shouldStopPolling.set(true)
+                            cleanupOnFailure()
+                            onError(error)
+                        },
+                    )
 
                     // Poll for progress until the export finishes.
-                    val progressHolder = ProgressHolder()
                     mainHandler.post(object : Runnable {
                         override fun run() {
                             if (shouldStopPolling.get()) return
-                            val progressState = transformer.getProgress(progressHolder)
-                            if (progressHolder.progress >= 0) {
-                                onProgress(progressHolder.progress / 100.0)
+                            runner.takeProgress()?.let { progress ->
+                                if (progress.percent >= 0) onProgress(progress.percent / 100.0)
                             }
-                            if (!shouldStopPolling.get() &&
-                                progressState != Transformer.PROGRESS_STATE_NOT_STARTED
-                            ) {
-                                mainHandler.postDelayed(this, 200)
-                            }
+                            mainHandler.postDelayed(this, 200)
                         }
                     })
                 } catch (e: Exception) {
@@ -606,13 +591,19 @@ class ExtractAudio(private val context: Context) {
         return AudioExtractJobHandle {
             canceled.set(true)
             shouldStopPolling.set(true)
+            // First of all, so that nothing written to the output path once this
+            // returns can still be touched by an export that is slow to stop.
+            output.discard()
             mainHandler.post {
-                transformerRef.get()?.cancel()
-                cleanupOnFailure()
-                // Transformer.cancel() is listener-silent, so this is the
-                // job's only report of its end — the caller holds a job
-                // restarted under this id until it arrives.
-                onError(InterruptedException("Extraction cancelled by user"))
+                // A cancelled export reports nothing, so this is the job's only
+                // report of its end — the caller holds a job restarted under
+                // this id until it arrives. It waits for the teardown, so that
+                // job finds the codecs free.
+                val report = {
+                    onError(InterruptedException("Extraction cancelled by user"))
+                }
+                val runner = runnerRef.get()
+                if (runner == null) report() else runner.cancel(report)
             }
         }
     }
