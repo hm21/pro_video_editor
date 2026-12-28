@@ -163,11 +163,12 @@ internal enum BitrateCappedExporter {
     /// Clears [destination] and makes a directory of its own for the file.
     ///
     /// Throws when nothing can be written at [destination], which would
-    /// otherwise only show once everything is encoded.
+    /// otherwise only show once everything is encoded. A file that cannot be
+    /// removed from there is left as it is.
     init(for destination: URL) throws {
       let fileManager = FileManager.default
       try? fileManager.removeItem(at: destination)
-      try Data().write(to: destination)
+      try Data().write(to: destination, options: .withoutOverwriting)
       let protection =
         (try? fileManager.attributesOfItem(atPath: destination.path))?[.protectionKey]
       try fileManager.removeItem(at: destination)

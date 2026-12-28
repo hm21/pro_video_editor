@@ -235,8 +235,11 @@ class BitrateCappedExporterCancelTests: XCTestCase {
       gate.whileLive {
         holding.signal()
         release.wait()
+        // The teardown cannot have got the gate yet, so only a session the
+        // cancel ended at once turns this step away.
+        gate.whileLive { lock.withLock { steps += 1 } }
       }
-      for _ in 0..<100 { gate.whileLive { lock.withLock { steps += 1 } } }
+      gate.whileLive { lock.withLock { steps += 1 } }
       stepped.signal()
     }
     XCTAssertEqual(holding.wait(timeout: .now() + 5), .success, "the pump never took the gate")
@@ -319,6 +322,28 @@ class BitrateCappedExporterHeldFrameTests: XCTestCase {
       XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain, "ended with \(error)")
     }
     XCTAssertEqual(PassingCompositor.composedFrames, 0)
+  }
+
+  /// A folder that does not let go of its file: the export cannot replace that
+  /// file, so it must not empty it either.
+  func testAFileThatCannotBeReplacedKeepsItsContent() async throws {
+    let folder = directory.appendingPathComponent("locked")
+    let file = folder.appendingPathComponent("output.mp4")
+    let earlier = Data("an earlier export".utf8)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try earlier.write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+    }
+
+    do {
+      try await export(with: PassingCompositor.self, to: file)
+      XCTFail("replaced a file its folder does not let go of")
+    } catch {
+      XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain, "ended with \(error)")
+    }
+    XCTAssertEqual(try Data(contentsOf: file), earlier)
   }
 
   // MARK: - Helpers
