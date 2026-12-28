@@ -1294,10 +1294,9 @@ List<Uint8List> result = await ProVideoEditor.instance.getThumbnails(
 #### Thumbnail Stream Example
 
 For a timeline strip — dozens of frames per clip — ask for them all at once and
-consume them as they are decoded. The whole request is a single native decode
-pass, so it is far cheaper than splitting it into small `getThumbnails` calls
-for the sake of progressive fill, and cancelling the subscription stops the
-decoder immediately.
+consume them as they are decoded. The platform plans the whole request, so it is
+far cheaper than splitting it into small `getThumbnails` calls for the sake of
+progressive fill, and cancelling the subscription stops the decoder immediately.
 
 ```dart
 final configs = ThumbnailConfigs(

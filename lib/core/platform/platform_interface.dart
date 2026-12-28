@@ -201,9 +201,9 @@ abstract class ProVideoEditor extends PlatformInterface {
   ///
   /// Unlike [getThumbnails], which resolves once the whole set is ready, this
   /// method emits a [ThumbnailFrame] the moment each frame is compressed, so a
-  /// timeline strip can fill in progressively — and the whole request is one
-  /// native decode pass instead of one pass per batch a caller would otherwise
-  /// split it into.
+  /// timeline strip can fill in progressively. The platform plans the whole
+  /// request, which takes fewer decode passes than the batches a caller would
+  /// otherwise split it into.
   ///
   /// Frames arrive in **decode order**, not request order; each carries the
   /// [ThumbnailFrame.indices] into [ThumbnailConfigs.timestamps] it resolves
