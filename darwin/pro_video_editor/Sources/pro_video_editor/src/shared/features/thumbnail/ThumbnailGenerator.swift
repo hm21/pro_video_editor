@@ -190,6 +190,112 @@ class ThumbnailGenerator {
     return generator
   }
 
+  // MARK: - Decoded size
+
+  /// The fewest frames requested at a time. Every request starts decoding at a
+  /// key frame again, so a smaller one costs more than it saves.
+  private static let minimumFramesPerRequest = 4
+
+  /// How the frames of one request are scaled, read off a frame the generator
+  /// hands over at full size.
+  ///
+  /// The size and transform of the video track are known earlier, but the
+  /// generator does not always go by them: it skips a disabled track, for
+  /// example, and takes the size of the picture from the format description.
+  struct FrameScaling {
+    /// How much larger than the thumbnail a frame is decoded. The generator
+    /// scales coarsely; the second, finer step down to the thumbnail needs some
+    /// pixels to work with.
+    private static let oversampling: CGFloat = 2
+
+    /// How many bytes of decoded frames may wait to be compressed.
+    private static let decodeAheadBytes: CGFloat = 64 * 1024 * 1024
+
+    /// The size of the thumbnail in pixels.
+    let output: CGSize
+
+    /// The size the generator hands the remaining frames over at.
+    let decoded: CGSize
+
+    /// What to set as the generator's `maximumSize`; zero does not scale.
+    let maximumSize: CGSize
+
+    /// How many frames are requested at a time.
+    ///
+    /// The generator decodes ahead of its reader without a limit. When the CPU
+    /// is busy, compressing falls behind the hardware decoder, and every frame
+    /// of the request ends up in memory at once: 500 frames of a 1080p video
+    /// took over 2 GB, enough for iOS to end the app.
+    let framesPerRequest: Int
+
+    init(picture: CGSize, bytesPerPixel: Int, config: ThumbnailConfig) {
+      output = scaledSize(
+        of: picture, targetWidth: config.outputWidth, targetHeight: config.outputHeight,
+        boxFit: config.boxFit)
+      let scale =
+        max(output.width / picture.width, output.height / picture.height) * Self.oversampling
+      if scale < 1 {
+        decoded = CGSize(
+          width: (picture.width * scale).rounded(.up),
+          height: (picture.height * scale).rounded(.up))
+        maximumSize = decoded
+      } else {
+        decoded = picture
+        maximumSize = .zero
+      }
+      let frameBytes = decoded.width * decoded.height * CGFloat(max(1, bytesPerPixel))
+      framesPerRequest = max(minimumFramesPerRequest, Int(Self.decodeAheadBytes / frameBytes))
+    }
+
+    init(fullSizeFrame image: CGImage, config: ThumbnailConfig) {
+      self.init(
+        picture: CGSize(width: image.width, height: image.height),
+        bytesPerPixel: image.bitsPerPixel / 8, config: config)
+    }
+
+    /// The size of the thumbnail made of `image`.
+    ///
+    /// A frame scaled by the generator has lost up to a pixel to rounding, so
+    /// its own size would not always give the exact `output`. A picture of
+    /// another shape, from a video that changes its size, keeps its own.
+    func outputSize(for image: CGImage) -> CGSize? {
+      let isScaled =
+        abs(CGFloat(image.width) - decoded.width) <= 2
+        && abs(CGFloat(image.height) - decoded.height) <= 2
+      return isScaled ? output : nil
+    }
+  }
+
+  /// Limits `generator` to the size `count` thumbnails need.
+  ///
+  /// Returns `nil`, and leaves the frames at full size, for a few thumbnails,
+  /// which are not worth the extra frame it takes, and for a video whose start
+  /// cannot be decoded.
+  private static func limitFrameSize(
+    of generator: AVAssetImageGenerator, count: Int, config: ThumbnailConfig
+  ) async -> FrameScaling? {
+    guard count > minimumFramesPerRequest else { return nil }
+
+    // Any frame shows the size, so take the one that is decoded fastest.
+    let tolerance = (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter)
+    generator.requestedTimeToleranceBefore = .positiveInfinity
+    generator.requestedTimeToleranceAfter = .positiveInfinity
+    defer {
+      (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = tolerance
+    }
+    let frame: CGImage?
+    if #available(iOS 16.0, macOS 13.0, *) {
+      frame = try? await generator.image(at: .zero).image
+    } else {
+      frame = try? generator.copyCGImage(at: .zero, actualTime: nil)
+    }
+    guard let frame else { return nil }
+
+    let scaling = FrameScaling(fullSizeFrame: frame, config: config)
+    generator.maximumSize = scaling.maximumSize
+    return scaling
+  }
+
   // MARK: - Frame extraction
 
   /// Decodes every requested frame and returns the compressed thumbnails aligned
@@ -205,7 +311,9 @@ class ThumbnailGenerator {
   /// it resolves to, its compressed bytes (`nil` when the frame failed or was
   /// cancelled) and the overall progress — before the frame is written into
   /// the returned array.
-  private static func generateThumbnailData(
+  ///
+  /// Module-internal so the RunnerTests can look at the generator it was given.
+  static func generateThumbnailData(
     generator: AVAssetImageGenerator,
     times: [NSValue],
     config: ThumbnailConfig,
@@ -251,33 +359,43 @@ class ThumbnailGenerator {
     var completed = 0
     let start = Date().timeIntervalSince1970
 
-    for await frame in generator.images(for: distinct.map { $0.timeValue }) {
-      // A cancelled stream stops at the next frame instead of decoding the
-      // rest; `cancelAllCGImageGeneration` usually ends the sequence first.
-      if Task.isCancelled { break }
-      let indices = indicesByKey[timeKey(frame.requestedTime)] ?? []
+    let scaling = await limitFrameSize(of: generator, count: distinct.count, config: config)
+    let groupSize = scaling?.framesPerRequest ?? minimumFramesPerRequest
 
-      var data: Data?
-      do {
-        let cgImage = try frame.image
-        let rendered = makeThumbnailData(cgImage, config: config)
-        data = rendered
-        let elapsed = Int((Date().timeIntervalSince1970 - start) * 1000)
-        PluginLog.print("[\(indices.first ?? -1)] ✅ frame in \(elapsed) ms (\(rendered.count) bytes)")
-      } catch {
-        PluginLog.print("[\(indices.first ?? -1)] ❌ frame failed: \(error.localizedDescription)")
+    for first in stride(from: 0, to: distinct.count, by: groupSize) where !Task.isCancelled {
+      let group = distinct[first..<min(first + groupSize, distinct.count)].map { $0.timeValue }
+      for await frame in generator.images(for: group) {
+        // A cancelled stream stops at the next frame instead of decoding the
+        // rest; `cancelAllCGImageGeneration` usually ends the sequence first.
+        if Task.isCancelled { break }
+        let indices = indicesByKey[timeKey(frame.requestedTime)] ?? []
+
+        var data: Data?
+        do {
+          let cgImage = try frame.image
+          let rendered = autoreleasepool {
+            makeThumbnailData(cgImage, config: config, scaling: scaling)
+          }
+          data = rendered
+          let elapsed = Int((Date().timeIntervalSince1970 - start) * 1000)
+          PluginLog.print(
+            "[\(indices.first ?? -1)] ✅ frame in \(elapsed) ms (\(rendered.count) bytes)")
+        } catch {
+          PluginLog.print(
+            "[\(indices.first ?? -1)] ❌ frame failed: \(error.localizedDescription)")
+        }
+
+        // Fan the single decoded frame out to every index that requested this
+        // timestamp, so duplicate timestamps all stay aligned.
+        for index in indices {
+          resultData[index] = data
+        }
+
+        completed += 1
+        let progress = Double(completed) / Double(distinct.count)
+        onFrame?(indices, data, progress)
+        onProgress(progress)
       }
-
-      // Fan the single decoded frame out to every index that requested this
-      // timestamp, so duplicate timestamps all stay aligned.
-      for index in indices {
-        resultData[index] = data
-      }
-
-      completed += 1
-      let progress = Double(completed) / Double(distinct.count)
-      onFrame?(indices, data, progress)
-      onProgress(progress)
     }
 
     return resultData.map { $0 ?? Data() }
@@ -311,6 +429,13 @@ class ThumbnailGenerator {
     let (distinct, indicesByKey) = distinctTimesAndIndexMap(times)
     let distinctCount = distinct.count
 
+    // This API takes all times at once, so only the size of the frames can be
+    // limited.
+    let scaling = await limitFrameSize(of: generator, count: distinctCount, config: config)
+
+    // A cancel that landed during that frame had no other request to stop.
+    guard !Task.isCancelled else { return times.map { _ in Data() } }
+
     return await withCheckedContinuation { continuation in
       let lock = NSLock()
       var resultData = [Data?](repeating: nil, count: times.count)
@@ -325,7 +450,7 @@ class ThumbnailGenerator {
         // guarded so heavy decoding still runs concurrently.
         var data: Data?
         if let cgImage = cgImage {
-          data = makeThumbnailData(cgImage, config: config)
+          data = autoreleasepool { makeThumbnailData(cgImage, config: config, scaling: scaling) }
         }
 
         lock.lock()
@@ -402,13 +527,16 @@ class ThumbnailGenerator {
 
   /// Resizes a decoded frame to the configured bounds and compresses it into the
   /// configured output format.
-  private static func makeThumbnailData(_ cgImage: CGImage, config: ThumbnailConfig) -> Data {
-    let resized = resizeCGImageKeepingAspect(
-      cgImage: cgImage,
-      targetWidth: config.outputWidth,
-      targetHeight: config.outputHeight,
-      boxFit: config.boxFit
-    )
+  private static func makeThumbnailData(
+    _ cgImage: CGImage, config: ThumbnailConfig, scaling: FrameScaling?
+  ) -> Data {
+    let output =
+      scaling?.outputSize(for: cgImage)
+      ?? scaledSize(
+        of: CGSize(width: cgImage.width, height: cgImage.height),
+        targetWidth: config.outputWidth, targetHeight: config.outputHeight,
+        boxFit: config.boxFit)
+    let resized = resizeCGImage(cgImage, to: output)
 
     return compressCGImage(
       resized,
@@ -455,18 +583,13 @@ class ThumbnailGenerator {
 
   // MARK: - Image processing
 
-  private static func resizeCGImageKeepingAspect(
-    cgImage: CGImage,
-    targetWidth: Int,
-    targetHeight: Int,
-    boxFit: String
-  ) -> CGImage {
-
-    let originalWidth = CGFloat(cgImage.width)
-    let originalHeight = CGFloat(cgImage.height)
-
-    let widthRatio = CGFloat(targetWidth) / originalWidth
-    let heightRatio = CGFloat(targetHeight) / originalHeight
+  /// The whole pixels a picture of `size` takes when it is scaled to fit into
+  /// ("contain") or to fill ("cover") the target, keeping its aspect ratio.
+  private static func scaledSize(
+    of size: CGSize, targetWidth: Int, targetHeight: Int, boxFit: String
+  ) -> CGSize {
+    let widthRatio = CGFloat(targetWidth) / size.width
+    let heightRatio = CGFloat(targetHeight) / size.height
 
     let scale: CGFloat = {
       switch boxFit.lowercased() {
@@ -475,13 +598,15 @@ class ThumbnailGenerator {
       }
     }()
 
-    let newWidth = max(1, Int(originalWidth * scale))
-    let newHeight = max(1, Int(originalHeight * scale))
+    return CGSize(
+      width: max(1, Int(size.width * scale)), height: max(1, Int(size.height * scale)))
+  }
 
+  private static func resizeCGImage(_ cgImage: CGImage, to size: CGSize) -> CGImage {
     let context = CGContext(
       data: nil,
-      width: newWidth,
-      height: newHeight,
+      width: Int(size.width),
+      height: Int(size.height),
       bitsPerComponent: 8,
       bytesPerRow: 0,
       space: CGColorSpaceCreateDeviceRGB(),
@@ -489,7 +614,7 @@ class ThumbnailGenerator {
     )!
 
     context.interpolationQuality = .high
-    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: newWidth, height: newHeight))
+    context.draw(cgImage, in: CGRect(origin: .zero, size: size))
 
     return context.makeImage()!
   }
