@@ -11,10 +11,10 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.Transformer
+import ch.waio.pro_video_editor.src.shared.concurrency.ExportRunner
+import ch.waio.pro_video_editor.src.shared.concurrency.transformerRunner
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
+import ch.waio.pro_video_editor.src.shared.media.ExportOutput
 import ch.waio.pro_video_editor.src.shared.media.PcmRangeDecoder
 import java.io.File
 import kotlin.math.pow
@@ -132,48 +132,31 @@ internal object LoudnessCeiling {
      * Writes [input] to [output] with its sound at [gain] and its video track
      * copied unchanged.
      *
-     * Call it on a thread with a looper, such as the main thread: the
-     * transformer reports there, through [onDone], with null when the file is
-     * written. [onStarted] receives the transformer before it starts, so the
-     * caller can cancel it.
+     * Call it on the main thread, where [onDone] reports with null once the
+     * file is written. A cancelled pass reports nothing.
      *
-     * @return The started transformer, for its progress.
+     * @return The started pass, for its progress and to cancel it.
      */
     fun turnDown(
         context: Context,
         input: File,
-        output: File,
+        output: ExportOutput,
         gain: Float,
         streamable: Boolean,
-        onStarted: (Transformer) -> Unit,
-        onDone: (ExportException?) -> Unit,
-    ): Transformer {
+        onDone: (Throwable?) -> Unit,
+    ): ExportRunner {
         val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
             .setEffects(Effects(listOf(VolumeAudioProcessor(gain)), emptyList()))
             .build()
         val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
             .setTransmuxVideo(true)
             .build()
-        val transformer = Transformer.Builder(context)
-            .setMuxerFactory(
-                ConfigurableInAppMp4Muxer.Factory(attemptStreamableOutput = streamable)
+        val runner = transformerRunner(context, composition, output.file.absolutePath) {
+            setMuxerFactory(
+                ConfigurableInAppMp4Muxer.Factory(output, attemptStreamableOutput = streamable)
             )
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, result: ExportResult) {
-                    onDone(null)
-                }
-
-                override fun onError(
-                    composition: Composition,
-                    result: ExportResult,
-                    exception: ExportException,
-                ) {
-                    onDone(exception)
-                }
-            })
-            .build()
-        onStarted(transformer)
-        transformer.start(composition, output.absolutePath)
-        return transformer
+        }
+        runner.start(onCompleted = { onDone(null) }, onError = onDone)
+        return runner
     }
 }

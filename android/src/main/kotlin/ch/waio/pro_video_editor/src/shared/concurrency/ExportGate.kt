@@ -9,12 +9,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * limited [android.media.MediaCodec] encoder pool is exhausted (the reported
  * split "freeze"). It mirrors the Darwin `ExportGate`.
  *
- * Unlike a lock this **never blocks a thread**: both pipelines drive their
- * `Transformer` on the main [android.os.Looper], so a blocking acquire would
- * deadlock the UI thread. Instead a caller enqueues an [onGranted] action and is
- * called back — on the thread that frees the slot, i.e. the main Looper for both
- * pipelines — when a slot is available. The wait therefore happens *before* a
- * job arms its stall watchdog, so queueing never counts as a stall.
+ * Unlike a lock this **never blocks a thread**: both pipelines run their jobs
+ * from the main [android.os.Looper], so a blocking acquire would deadlock the
+ * UI thread. Instead a caller enqueues an [onGranted] action and is called back
+ * — on the thread that frees the slot, i.e. the main Looper for both pipelines —
+ * when a slot is available. The wait therefore happens *before* a job arms its
+ * stall watchdog, so queueing never counts as a stall.
  *
  * Contract: every [onGranted] that runs must be paired with exactly one
  * [release]. Cancellation while still queued is handled by the caller (it checks
@@ -24,9 +24,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * **Threading contract:** [acquire]/[release] must be called on the main
  * [android.os.Looper], because [release] runs the next waiter's [onGranted]
- * synchronously on the calling thread and that callback drives a Media3
- * `Transformer` (which requires its Looper). This holds throughout the plugin:
- * every export terminal runs on the main Looper (Media3 listeners, the progress
+ * synchronously on the calling thread and that callback touches the job's state
+ * there, or, in the split, its Media3 `Transformer` (which requires its
+ * Looper). This holds throughout the plugin: every export terminal runs on the
+ * main Looper (Media3 listeners and the [ExportRunner] callbacks, the progress
  * poll loop; the split's off-thread diagnostics probe posts delivery back), and
  * cancellation arrives via the MethodChannel handler, which is the main thread.
  * The gate stays framework-agnostic (no `Handler`) so it remains JVM-unit-
