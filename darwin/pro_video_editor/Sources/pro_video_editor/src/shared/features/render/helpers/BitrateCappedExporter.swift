@@ -35,22 +35,33 @@ internal enum BitrateCappedExporter {
   /// Routing both sides through this gate means a teardown can only ever land
   /// *between* whole operations. A composition read can wait indefinitely
   /// while holding the gate, so cancellation waits for it off the calling
-  /// thread (``cancelOffCallerThread``). A pump parked on writer back-pressure
-  /// instead holds nothing. The lock is recursive so that arming — which runs
-  /// inside the gate — cannot deadlock if AVFoundation ever invokes the pump
-  /// block on the arming thread.
+  /// thread, and not without a limit (``cancelOffCallerThread``). A pump parked
+  /// on writer back-pressure instead holds nothing.
   final class SessionGate {
-    private let lock = NSRecursiveLock()
+    /// Held for the length of one reader or writer operation. Recursive so that
+    /// arming — which runs inside the gate — cannot deadlock if AVFoundation
+    /// ever invokes the pump block on the arming thread.
+    private let operation = NSRecursiveLock()
+
+    /// Guards [ended] alone and is never held across an AVFoundation call, so
+    /// ending the session takes effect while an operation is still in flight.
+    private let state = NSLock()
     private var ended = false
+
+    private var isLive: Bool {
+      state.lock()
+      defer { state.unlock() }
+      return !ended
+    }
 
     /// Runs [body] while the session is live, or returns [fallback] once it has
     /// ended. The fallback doubles as the pump's "nothing more to do" answer,
     /// so a pump that loses the race to a cancel drains instead of touching a
     /// torn-down reader or writer.
     func whileLive<T>(or fallback: T, _ body: () -> T) -> T {
-      lock.lock()
-      defer { lock.unlock() }
-      guard !ended else { return fallback }
+      operation.lock()
+      defer { operation.unlock() }
+      guard isLive else { return fallback }
       return body()
     }
 
@@ -63,18 +74,22 @@ internal enum BitrateCappedExporter {
     /// actually ended it, so exactly one owns the teardown and a second cancel
     /// cannot repeat it.
     ///
-    /// Taking the lock is what makes the teardown that follows safe: a gated
-    /// operation already in flight must release the lock before this can set
-    /// the flag, and no later one can start once it is set. By the time this
-    /// returns `true`, nothing is touching the reader or writer — so the winner
-    /// tears them down *after* this returns, without holding the lock across
-    /// AVFoundation calls.
+    /// The flag is set first, so no further operation starts: a pump whose read
+    /// returns long after the cancel stops right there instead of appending the
+    /// frame and reporting progress. Waiting for the operation lock is what
+    /// makes the teardown that follows safe: one already in flight has to
+    /// finish before this returns. By the time this returns `true`, nothing is
+    /// touching the reader or writer — so the winner tears them down *after*
+    /// this returns, without holding a lock across AVFoundation calls.
     @discardableResult
     func end() -> Bool {
-      lock.lock()
-      defer { lock.unlock() }
-      guard !ended else { return false }
+      state.lock()
+      let claimed = !ended
       ended = true
+      state.unlock()
+      guard claimed else { return false }
+      operation.lock()
+      operation.unlock()
       return true
     }
   }
@@ -107,32 +122,90 @@ internal enum BitrateCappedExporter {
       }
     }
 
-    /// Resumes the continuation once; later calls are ignored. Returns `true`
-    /// only for the call that actually completed it.
+    /// Resumes the continuation once with what [outcome] returns; later calls
+    /// are ignored.
     ///
-    /// [beforeResuming] runs for that call only, after it claimed completion
-    /// and before the task resumes. Removing the partial output there means a
-    /// late caller can never delete a file, and the winner deletes it before
-    /// the export gate lets a retry write to the same path.
-    @discardableResult
-    func finish(
-      _ result: Result<Void, Error>, beforeResuming prepare: () -> Void = {}
-    ) -> Bool {
+    /// [outcome] runs for the first call only, after it claimed completion and
+    /// before the task resumes. Publishing or discarding the output there means
+    /// a late caller can do neither, and the winner is done with the file
+    /// before the export gate lets a retry write to the same path.
+    func finish(_ outcome: () -> Result<Void, Error>) {
       lock.lock()
       if claimed {
         lock.unlock()
-        return false
+        return
       }
       claimed = true
       lock.unlock()
-      prepare()
+      let result = outcome()
       lock.lock()
       let continuation = cont
       cont = nil
       if continuation == nil { pending = result }
       lock.unlock()
       continuation?.resume(with: result)
-      return true
+    }
+  }
+
+  /// The file an export writes, kept apart from its destination until it is
+  /// complete.
+  ///
+  /// An export given up on after ``teardownLimit`` still has its writer, and
+  /// `AVAssetWriter.cancelWriting` deletes whatever lies at the writer's path
+  /// once that export comes back. At the destination that would be the file of
+  /// a retry, so no writer is ever given the destination itself.
+  private struct StagedOutput {
+    /// Where the writer writes.
+    let file: URL
+    private let directory: URL
+    private let destination: URL
+
+    /// Clears [destination] and makes a directory of its own for the file.
+    ///
+    /// Throws when nothing can be written at [destination], which would
+    /// otherwise only show once everything is encoded. A file that cannot be
+    /// removed from there is left as it is.
+    init(for destination: URL) throws {
+      let fileManager = FileManager.default
+      try? fileManager.removeItem(at: destination)
+      try Data().write(to: destination, options: .withoutOverwriting)
+      let protection =
+        (try? fileManager.attributesOfItem(atPath: destination.path))?[.protectionKey]
+      try fileManager.removeItem(at: destination)
+
+      // On the destination's volume, so publishing is a rename and not a copy.
+      // Not next to the destination: a sandboxed Mac app may have access to
+      // the one file its user picked and to nothing else in that folder.
+      if let sameVolume = try? fileManager.url(
+        for: .itemReplacementDirectory, in: .userDomainMask,
+        appropriateFor: destination.deletingLastPathComponent(), create: true)
+      {
+        directory = sameVolume
+      } else {
+        directory = fileManager.temporaryDirectory
+          .appendingPathComponent("bitrate_export_\(UUID().uuidString)")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+      }
+      // A file takes its data protection from the directory it is created in
+      // and keeps it when moved, so pass on the one it would have had.
+      if let protection {
+        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: directory.path)
+      }
+      file = directory.appendingPathComponent(destination.lastPathComponent)
+      self.destination = destination
+    }
+
+    /// Moves the complete file to the destination.
+    func publish() throws {
+      defer { discard() }
+      try? FileManager.default.removeItem(at: destination)
+      try FileManager.default.moveItem(at: file, to: destination)
+    }
+
+    /// Removes the file, and its directory, so a writer that is still running
+    /// has nowhere left to write.
+    func discard() {
+      try? FileManager.default.removeItem(at: directory)
     }
   }
 
@@ -246,10 +319,12 @@ internal enum BitrateCappedExporter {
   ///   - videoBitrate: Target average video bitrate in bits per second.
   ///   - timeRange: Optional global trim range, in asset time.
   ///   - optimizeForNetworkUse: Writes the moov atom at the front when true.
+  ///   - teardownLimit: See ``teardownLimit``; tests pass a shorter one.
   ///   - onProgress: Called with progress in 0.0...0.99 while encoding.
   ///
   /// Cancellation: responds to task cancellation (the render job handle
-  /// cancels the surrounding task); the partial output file is removed.
+  /// cancels the surrounding task) within [teardownLimit]; the partial output
+  /// file is removed. [outputURL] only ever holds a complete export.
   static func export(
     asset: AVAsset,
     videoComposition: AVVideoComposition,
@@ -259,6 +334,7 @@ internal enum BitrateCappedExporter {
     videoBitrate: Int,
     timeRange: CMTimeRange?,
     optimizeForNetworkUse: Bool,
+    teardownLimit: TimeInterval = BitrateCappedExporter.teardownLimit,
     onProgress: @escaping (Double) -> Void
   ) async throws {
     let videoTracks = try await loadTracks(from: asset, mediaType: .video)
@@ -267,8 +343,11 @@ internal enum BitrateCappedExporter {
     }
     let audioTracks = try await loadTracks(from: asset, mediaType: .audio)
 
-    // The writer refuses to overwrite an existing file.
-    try? FileManager.default.removeItem(at: outputURL)
+    let staged = try StagedOutput(for: outputURL)
+    // Discarded on every way out of the setup below. From the encode on, the
+    // terminator decides what becomes of it.
+    var isEncoding = false
+    defer { if !isEncoding { staged.discard() } }
 
     // Reader: composed video frames + mixed audio.
     let reader = try AVAssetReader(asset: asset)
@@ -289,7 +368,7 @@ internal enum BitrateCappedExporter {
     reader.add(videoOutput)
 
     // Writer: H.264 at the requested bitrate, AAC audio.
-    let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
+    let writer = try AVAssetWriter(outputURL: staged.file, fileType: fileType)
     writer.shouldOptimizeForNetworkUse = optimizeForNetworkUse
 
     let width = evenDimension(videoComposition.renderSize.width)
@@ -370,6 +449,7 @@ internal enum BitrateCappedExporter {
 
     let session = SessionGate()
     let terminator = ContinuationTerminator()
+    isEncoding = true
 
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
@@ -406,33 +486,33 @@ internal enum BitrateCappedExporter {
           if reader.status == .failed {
             writer.cancelWriting()
             let failure = reader.error ?? error(6, "Reading composed frames failed")
-            terminator.finish(.failure(failure)) {
-              try? FileManager.default.removeItem(at: outputURL)
+            terminator.finish {
+              staged.discard()
+              return .failure(failure)
             }
             return
           }
           if writer.status == .failed {
             reader.cancelReading()
             let failure = writer.error ?? error(7, "Writing encoded samples failed")
-            terminator.finish(.failure(failure)) {
-              try? FileManager.default.removeItem(at: outputURL)
+            terminator.finish {
+              staged.discard()
+              return .failure(failure)
             }
             return
           }
           // Finalizing owns the writer from here: `cancelWriting` concurrent
           // with `finishWriting` is not safe. A cancel arriving now waits for
-          // this callback, so a retry at the same path cannot race the writer
-          // still touching the output — unless the callback never comes (see
-          // ``finalizeCancelGrace``); a late callback then reports nothing.
+          // this callback, up to [teardownLimit]; a callback later than that
+          // publishes and reports nothing.
           writer.finishWriting {
-            if writer.status == .completed {
-              terminator.finish(.success(()))
-            } else {
-              let failure =
-                writer.error ?? error(8, "Writer finished with status \(writer.status.rawValue)")
-              terminator.finish(.failure(failure)) {
-                try? FileManager.default.removeItem(at: outputURL)
+            terminator.finish {
+              guard writer.status == .completed else {
+                staged.discard()
+                return .failure(
+                  writer.error ?? error(8, "Writer finished with status \(writer.status.rawValue)"))
               }
+              return Result { try staged.publish() }
             }
           }
         }
@@ -446,32 +526,44 @@ internal enum BitrateCappedExporter {
       // fire and the task would hang holding the export gate.
       cancelOffCallerThread(
         session: session,
-        grace: finalizeCancelGrace,
+        limit: teardownLimit,
         teardown: {
           reader.cancelReading()
           writer.cancelWriting()
         },
-        finish: {
-          terminator.finish(.failure(CancellationError())) {
-            try? FileManager.default.removeItem(at: outputURL)
+        finish: { timedOut in
+          terminator.finish {
+            if timedOut {
+              PluginLog.print(
+                "⚠️ Bitrate-capped export still busy \(teardownLimit)s after its cancel; "
+                  + "letting the next export start")
+            }
+            staged.discard()
+            return .failure(CancellationError())
           }
         })
     }
   }
 
-  /// How long a cancel that lost the session to the finalizing writer waits
-  /// for `finishWriting` to call back before it completes the export as
-  /// cancelled anyway. A healthy finalize, even the moov rewrite of a large
-  /// file, reports well within it; one stuck behind a wedged encoder would
-  /// otherwise keep the task, and with it the process-wide export gate,
-  /// forever. Giving up leaves that writer running, so only a writer that is
-  /// already stuck can still race a retry at the same path.
-  static let finalizeCancelGrace: TimeInterval = 30
+  /// How long a cancelled export has to let go of its reader and writer before
+  /// it is reported as cancelled anyway. The same as on Android.
+  ///
+  /// A healthy export lets go well within it. One whose compositor never
+  /// returns a frame, or whose encoder never returns, would otherwise keep the
+  /// task, and with it the process-wide ``ExportGate`` slot, forever. Giving up
+  /// leaves its reader and writer to a later teardown, or to the end of the
+  /// process: the next export then runs next to them, and can fail if the
+  /// device has no other encoder free. It can write to the same path (see
+  /// ``StagedOutput``).
+  static let teardownLimit: TimeInterval = 10
 
   /// Claims [session], then runs [teardown] and [finish] on a dispatch queue.
-  /// Losing the claim leaves completion to the path that owns the session —
-  /// the finalizing writer — and runs only [finish], after [grace], in case
-  /// that path never reports. [finish] must complete the export at most once.
+  /// Losing the claim leaves completion to the path that owns the session: the
+  /// finalizing writer, or another cancel.
+  ///
+  /// Either way [finish] also runs, with `true`, once [limit] has passed and
+  /// the teardown is not through by then. So it can run twice, the second time
+  /// after a late teardown, and must complete the export at most once.
   ///
   /// `onCancel` runs synchronously on whichever thread cancels: the platform
   /// thread for a `cancelTask` from Dart, a cooperative-pool thread for the
@@ -481,24 +573,22 @@ internal enum BitrateCappedExporter {
   /// the platform thread that froze the host app. Dispatching this wait also
   /// avoids blocking a Swift cooperative-pool thread during cancellation.
   ///
-  /// The order is unchanged: the reader is still never torn down inside a
-  /// read, and the export still reports only after its reader and writer are
-  /// gone, so a job restarted under the same id cannot have its output
-  /// removed by its predecessor. A read that never returns still keeps the
-  /// cleanup, and with it the task, waiting; the cancelling thread does not.
+  /// The reader is never torn down inside a read, not even past [limit]: a read
+  /// that never returns keeps its reader and writer, and the thread waiting to
+  /// tear them down, but no longer the task.
   static func cancelOffCallerThread(
     session: SessionGate,
-    grace: TimeInterval,
+    limit: TimeInterval,
     teardown: @escaping () -> Void,
-    finish: @escaping () -> Void
+    finish: @escaping (_ timedOut: Bool) -> Void
   ) {
+    let giveUp = DispatchWorkItem { finish(true) }
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + limit, execute: giveUp)
     DispatchQueue.global(qos: .userInitiated).async {
-      guard session.end() else {
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + grace, execute: finish)
-        return
-      }
+      guard session.end() else { return }
       teardown()
-      finish()
+      giveUp.cancel()
+      finish(false)
     }
   }
 
