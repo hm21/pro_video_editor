@@ -178,10 +178,12 @@ internal enum ClipTransitionRenderer {
           CMTimeRange(start: .zero, duration: inVideoRange.duration), toDuration: d)
       }
 
-      let transformA = try await loadPreferredTransform(outVideo)
-      let transformB = try await loadPreferredTransform(inVideo)
       let naturalA = try await loadNaturalSize(outVideo)
       let naturalB = try await loadNaturalSize(inVideo)
+      let transformA = uprightTransform(
+        try await loadPreferredTransform(outVideo), naturalSize: naturalA)
+      let transformB = uprightTransform(
+        try await loadPreferredTransform(inVideo), naturalSize: naturalB)
 
       let sizeA = displaySize(naturalA, transformA)
       let sizeB = displaySize(naturalB, transformB)
@@ -323,6 +325,21 @@ internal enum ClipTransitionRenderer {
   static func displaySize(_ naturalSize: CGSize, _ transform: CGAffineTransform) -> CGSize {
     let size = naturalSize.applying(transform)
     return CGSize(width: abs(size.width), height: abs(size.height))
+  }
+
+  /// `transform` with the picture it turns moved back to the frame's origin.
+  ///
+  /// Some muxers, Android's among them, write a rotation without the
+  /// translation that belongs to it. A layer instruction takes the transform
+  /// as it is, so the turned picture lay beside the frame and its side of the
+  /// blend stayed black. A transform that already ends at the origin, such as
+  /// an iPhone recording's, is unchanged.
+  static func uprightTransform(_ transform: CGAffineTransform, naturalSize: CGSize)
+    -> CGAffineTransform
+  {
+    let picture = CGRect(origin: .zero, size: naturalSize).applying(transform)
+    return transform.concatenating(
+      CGAffineTransform(translationX: -picture.minX, y: -picture.minY))
   }
 
   /// The frame blending of the side playing `range` of `track` over the

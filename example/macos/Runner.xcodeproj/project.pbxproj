@@ -37,6 +37,7 @@
 		BE1D0B1E0000000000000001 /* LayerBlendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1D0B1E0000000000000002 /* LayerBlendTests.swift */; };
 		61A550F10000000000000001 /* LayerGlassTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61A550F10000000000000002 /* LayerGlassTests.swift */; };
 		A1B2C3D40000000000007E01 /* ClipTransitionWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000007E02 /* ClipTransitionWindowTests.swift */; };
+		7F31C0DE0000000000000A01 /* TurnedClipTransitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F31C0DE0000000000000A02 /* TurnedClipTransitionTests.swift */; };
 		E9786A010000000000000001 /* LayerTimeRangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9786A010000000000000002 /* LayerTimeRangeTests.swift */; };
 		A1B2C3D40000000000008001 /* ClipTransitionEffectsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000008002 /* ClipTransitionEffectsTests.swift */; };
 		A1B2C3D40000000000C08001 /* CustomClipTransitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000C08002 /* CustomClipTransitionTests.swift */; };
@@ -98,6 +99,7 @@
 		BE1D0B1E0000000000000002 /* LayerBlendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LayerBlendTests.swift; path = ../shared_tests/LayerBlendTests.swift; sourceTree = SOURCE_ROOT; };
 		61A550F10000000000000002 /* LayerGlassTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LayerGlassTests.swift; path = ../shared_tests/LayerGlassTests.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000007E02 /* ClipTransitionWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClipTransitionWindowTests.swift; path = ../shared_tests/ClipTransitionWindowTests.swift; sourceTree = SOURCE_ROOT; };
+		7F31C0DE0000000000000A02 /* TurnedClipTransitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TurnedClipTransitionTests.swift; path = ../shared_tests/TurnedClipTransitionTests.swift; sourceTree = SOURCE_ROOT; };
 		E9786A010000000000000002 /* LayerTimeRangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LayerTimeRangeTests.swift; path = ../shared_tests/LayerTimeRangeTests.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000008002 /* ClipTransitionEffectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClipTransitionEffectsTests.swift; path = ../shared_tests/ClipTransitionEffectsTests.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000C08002 /* CustomClipTransitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CustomClipTransitionTests.swift; path = ../shared_tests/CustomClipTransitionTests.swift; sourceTree = SOURCE_ROOT; };
@@ -183,6 +185,7 @@
 				BE1D0B1E0000000000000002 /* LayerBlendTests.swift */,
 				61A550F10000000000000002 /* LayerGlassTests.swift */,
 				A1B2C3D40000000000007E02 /* ClipTransitionWindowTests.swift */,
+				7F31C0DE0000000000000A02 /* TurnedClipTransitionTests.swift */,
 				E9786A010000000000000002 /* LayerTimeRangeTests.swift */,
 				A1B2C3D40000000000008002 /* ClipTransitionEffectsTests.swift */,
 				A1B2C3D40000000000C08002 /* CustomClipTransitionTests.swift */,
@@ -494,6 +497,7 @@
 				BE1D0B1E0000000000000001 /* LayerBlendTests.swift in Sources */,
 				61A550F10000000000000001 /* LayerGlassTests.swift in Sources */,
 				A1B2C3D40000000000007E01 /* ClipTransitionWindowTests.swift in Sources */,
+				7F31C0DE0000000000000A01 /* TurnedClipTransitionTests.swift in Sources */,
 				E9786A010000000000000001 /* LayerTimeRangeTests.swift in Sources */,
 				A1B2C3D40000000000008001 /* ClipTransitionEffectsTests.swift in Sources */,
 				A1B2C3D40000000000C08001 /* CustomClipTransitionTests.swift in Sources */,
