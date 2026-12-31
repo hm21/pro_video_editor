@@ -80,15 +80,13 @@ final class TurnedClipTransitionTests: XCTestCase {
     }
   }
 
-  /// A loop wrap blends the end of a clip into its own start.
-  func testALoopWrapBlendsATurnedClipIntoItself() async throws {
+  /// The whole export of a video that loops: its last clip's transition leads
+  /// back to its start.
+  func testALoopingVideoBlendsATurnedClipIntoItsStart() async throws {
     let upright = try await writeClip(outgoing, matrix: .identity)
     let turned = try await writeClip(outgoing, matrix: Self.quarter.matrix)
 
-    let expected = try await blend(upright, into: upright, type: "slide")
-    let actual = try await blend(turned, into: turned, type: "slide")
-
-    assertSame(actual, expected, "loop wrap")
+    assertSame(try await exportLoop(of: turned), try await exportLoop(of: upright), "loop")
   }
 
   // MARK: - Pictures
@@ -149,11 +147,51 @@ final class TurnedClipTransitionTests: XCTestCase {
       includeAudio: false, outputFormat: "mp4")
     let url = try XCTUnwrap(rendered, "\(type) was not rendered").outputURL
     defer { try? FileManager.default.removeItem(at: url) }
+    return try colors(of: url, atFrames: [3, 7, 11])
+  }
 
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+  /// Exports `clip` alone with a slide of six frames back to its start, and
+  /// returns the colors of a frame before the slide and of two within it.
+  private func exportLoop(of clip: URL) async throws -> [[Color]] {
+    let output = FileManager.default.temporaryDirectory
+      .appendingPathComponent("turned-loop-\(UUID().uuidString).mp4")
+    defer { try? FileManager.default.removeItem(at: output) }
+    let config = try XCTUnwrap(
+      RenderConfig.fromArguments([
+        "videoClips": [
+          [
+            "inputPath": clip.path,
+            "transition": [
+              "type": "slide", "durationUs": 200_000, "curve": "linear", "direction": "left",
+            ],
+          ]
+        ],
+        "outputPath": output.path, "outputFormat": "mp4",
+      ]))
+    let settled = expectation(description: "export settles")
+    var failure: Error?
+    RenderVideo.render(
+      config: config, onProgress: { _ in },
+      onComplete: { _ in settled.fulfill() },
+      onError: {
+        failure = $0
+        settled.fulfill()
+      })
+    await fulfillment(of: [settled], timeout: 120)
+    if let failure { throw failure }
+
+    // The slide takes its six frames from both ends of the clip. A cut would
+    // keep all fifteen.
+    let duration = try await AVURLAsset(url: output).load(.duration).seconds
+    XCTAssertEqual(duration, 0.3, accuracy: 0.05, "the loop was not blended")
+    return try colors(of: output, atFrames: [1, 5, 7])
+  }
+
+  private func colors(of video: URL, atFrames indexes: [Int]) throws -> [[Color]] {
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
     generator.requestedTimeToleranceBefore = .zero
     generator.requestedTimeToleranceAfter = .zero
-    return try [3, 7, 11].map { frame in
+    return try indexes.map { frame in
       let image = try generator.copyCGImage(
         at: CMTime(value: CMTimeValue(frame), timescale: fps), actualTime: nil)
       XCTAssertEqual(CGSize(width: image.width, height: image.height), shown)

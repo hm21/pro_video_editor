@@ -1,6 +1,6 @@
 ## 2.67.5
 - **FIX**(iOS, macOS): A dissolve, slide, push or wipe next to a clip whose file only marks its picture as turned, as Android recordings do, no longer loses that clip. The export cut or faded to black where the preview showed the transition. This also applies to the transition that loops a video back to its start.
-- **FIX**(iOS, macOS): A wipe to a clip that is stored turned, as phones store portrait recordings, now runs in its direction in the export. To a portrait iPhone recording, a wipe to the left ran from the bottom to the top.
+- **FIX**(iOS, macOS): A wipe to a clip that is stored turned, as phones store portrait recordings, now runs in its direction in the export. To a portrait iPhone recording in SDR, a wipe to the left ran from the bottom to the top.
 
 ## 2.67.4
 - **FIX**(android): Cancelling a video split, a stop-motion video, an audio extraction or an audio merge whose codec is stuck, or a split's watchdog ending it, no longer freezes the app.
