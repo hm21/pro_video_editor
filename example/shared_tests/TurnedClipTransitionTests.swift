@@ -58,6 +58,28 @@ final class TurnedClipTransitionTests: XCTestCase {
     }
   }
 
+  func testWipeRevealsATurnedClipInItsDirection() async throws {
+    for direction in ["left", "right", "up", "down"] {
+      try await assertBlendsLikeAnUprightClip(Self.quarter, type: "wipe", direction: direction)
+    }
+    for direction in ["left", "down"] {
+      try await assertBlendsLikeAnUprightClip(Self.half, type: "wipe", direction: direction)
+    }
+    for direction in ["right", "up"] {
+      try await assertBlendsLikeAnUprightClip(
+        Self.threeQuarters, type: "wipe", direction: direction)
+    }
+  }
+
+  func testWipeRevealsAPortraitRecordingFromAnIPhoneInItsDirection() async throws {
+    let portrait = Turn(
+      name: "90° moved into the frame",
+      matrix: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: shown.width, ty: 0))
+    for direction in ["left", "down"] {
+      try await assertBlendsLikeAnUprightClip(portrait, type: "wipe", direction: direction)
+    }
+  }
+
   /// A loop wrap blends the end of a clip into its own start.
   func testALoopWrapBlendsATurnedClipIntoItself() async throws {
     let upright = try await writeClip(outgoing, matrix: .identity)
@@ -179,8 +201,8 @@ final class TurnedClipTransitionTests: XCTestCase {
   // MARK: - Clips
 
   /// A clip showing `picture`, stored turned the way `matrix` undoes, in a
-  /// file removed after the test. The matrix goes in as it is, without the
-  /// translation the turned picture needs.
+  /// file removed after the test. The matrix goes in as it is, so a bare one
+  /// lacks the translation the turned picture needs.
   private func writeClip(_ picture: (CGPoint) -> Color, matrix: CGAffineTransform) async throws
     -> URL
   {
@@ -225,7 +247,7 @@ final class TurnedClipTransitionTests: XCTestCase {
     XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
 
     let track = try XCTUnwrap(AVURLAsset(url: url).tracks(withMediaType: .video).first)
-    XCTAssertEqual(track.preferredTransform, matrix, "the file does not carry the bare matrix")
+    XCTAssertEqual(track.preferredTransform, matrix, "the file does not carry the matrix")
     return url
   }
 
