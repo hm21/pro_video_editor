@@ -178,10 +178,12 @@ internal enum ClipTransitionRenderer {
           CMTimeRange(start: .zero, duration: inVideoRange.duration), toDuration: d)
       }
 
-      let transformA = try await loadPreferredTransform(outVideo)
-      let transformB = try await loadPreferredTransform(inVideo)
       let naturalA = try await loadNaturalSize(outVideo)
       let naturalB = try await loadNaturalSize(inVideo)
+      let transformA = uprightTransform(
+        try await loadPreferredTransform(outVideo), naturalSize: naturalA)
+      let transformB = uprightTransform(
+        try await loadPreferredTransform(inVideo), naturalSize: naturalB)
 
       let sizeA = displaySize(naturalA, transformA)
       let sizeB = displaySize(naturalB, transformB)
@@ -273,7 +275,7 @@ internal enum ClipTransitionRenderer {
           type: type, direction: direction, curve: curve,
           layerA: layerA, layerB: layerB,
           transformA: transformA, transformB: transformB,
-          renderSize: renderSize, naturalB: naturalB, duration: d, steps: steps)
+          renderSize: renderSize, sizeB: sizeB, duration: d, steps: steps)
 
         let instruction = AVMutableVideoCompositionInstruction()
         instruction.timeRange = CMTimeRange(start: .zero, duration: d)
@@ -323,6 +325,21 @@ internal enum ClipTransitionRenderer {
   static func displaySize(_ naturalSize: CGSize, _ transform: CGAffineTransform) -> CGSize {
     let size = naturalSize.applying(transform)
     return CGSize(width: abs(size.width), height: abs(size.height))
+  }
+
+  /// `transform` with the picture it turns moved back to the frame's origin.
+  ///
+  /// Some muxers, Android's among them, write a rotation without the
+  /// translation that belongs to it. A layer instruction takes the transform
+  /// as it is, so the turned picture lay beside the frame and its side of the
+  /// blend stayed black. A transform that already ends at the origin, such as
+  /// an iPhone recording's, is unchanged.
+  static func uprightTransform(_ transform: CGAffineTransform, naturalSize: CGSize)
+    -> CGAffineTransform
+  {
+    let picture = CGRect(origin: .zero, size: naturalSize).applying(transform)
+    return transform.concatenating(
+      CGAffineTransform(translationX: -picture.minX, y: -picture.minY))
   }
 
   /// The frame blending of the side playing `range` of `track` over the
@@ -394,7 +411,7 @@ internal enum ClipTransitionRenderer {
     layerA: AVMutableVideoCompositionLayerInstruction,
     layerB: AVMutableVideoCompositionLayerInstruction,
     transformA: CGAffineTransform, transformB: CGAffineTransform,
-    renderSize: CGSize, naturalB: CGSize, duration d: CMTime, steps: Int
+    renderSize: CGSize, sizeB: CGSize, duration d: CMTime, steps: Int
   ) {
     for k in 0..<steps {
       let f0 = Double(k) / Double(steps)
@@ -427,8 +444,8 @@ internal enum ClipTransitionRenderer {
           timeRange: subRange)
       case "wipe":
         layerB.setCropRectangleRamp(
-          fromStartCropRectangle: wipeCrop(naturalB, direction, p0),
-          toEndCropRectangle: wipeCrop(naturalB, direction, p1),
+          fromStartCropRectangle: wipeCrop(transformB, sizeB, direction, p0),
+          toEndCropRectangle: wipeCrop(transformB, sizeB, direction, p1),
           timeRange: subRange)
       default:
         break
@@ -470,20 +487,25 @@ internal enum ClipTransitionRenderer {
     return base.concatenating(CGAffineTransform(translationX: tx, y: ty))
   }
 
-  /// Crop rectangle (in source coordinates) revealing the incoming clip at [p].
-  private static func wipeCrop(_ size: CGSize, _ direction: String, _ p: Double)
-    -> CGRect
-  {
+  /// Crop rectangle revealing the incoming clip at progress [p].
+  ///
+  /// AVFoundation crops the stored picture, before [transform] turns it. The
+  /// part to reveal is cut from the clip as it shows, at [size], and turned
+  /// back from there.
+  private static func wipeCrop(
+    _ transform: CGAffineTransform, _ size: CGSize, _ direction: String, _ p: Double
+  ) -> CGRect {
     let w = size.width
     let h = size.height
     let prog = CGFloat(p)
+    let shown: CGRect
     switch direction {
-    case "right": return CGRect(x: 0, y: 0, width: w * prog, height: h)
-    case "left": return CGRect(x: w * (1 - prog), y: 0, width: w * prog, height: h)
-    case "down": return CGRect(x: 0, y: 0, width: w, height: h * prog)
-    case "up": return CGRect(x: 0, y: h * (1 - prog), width: w, height: h * prog)
-    default: return CGRect(x: 0, y: 0, width: w * prog, height: h)
+    case "left": shown = CGRect(x: w * (1 - prog), y: 0, width: w * prog, height: h)
+    case "down": shown = CGRect(x: 0, y: 0, width: w, height: h * prog)
+    case "up": shown = CGRect(x: 0, y: h * (1 - prog), width: w, height: h * prog)
+    default: shown = CGRect(x: 0, y: 0, width: w * prog, height: h)
     }
+    return shown.applying(transform.inverted())
   }
 
   // MARK: - Audio
