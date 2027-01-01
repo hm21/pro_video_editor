@@ -75,6 +75,15 @@ class RenderVideo(private val context: Context) {
          */
         private const val RENDER_STALL_TIMEOUT_MS = 20_000L
 
+        /**
+         * How long Media3 waits for the next encoded sample before it gives up.
+         * Its default of 10 seconds cut a render short that decodes in software
+         * up to a trim far behind a keyframe, before [RENDER_STALL_TIMEOUT_MS]
+         * had a say. Longer than that one, so that a stuck export is reported as
+         * a stall.
+         */
+        private const val MUXER_SAMPLE_TIMEOUT_MS = 30_000L
+
         private const val RENDER_POLL_INTERVAL_MS = 200L
 
         /**
@@ -391,14 +400,17 @@ class RenderVideo(private val context: Context) {
                                     "${workingConfig.videoClips.count { it.reverseVideo }} clip(s))"
                         )
                         val reversedPaths = mutableListOf<String>()
-                        val reversedClips = preReverseClips(
-                            workingConfig.videoClips,
-                            enableAudio = workingConfig.enableAudio,
-                            shouldStop = shouldStopPolling,
-                            collectPath = { reversedPaths.add(it) },
-                            onProgress = { f -> reverseProgress(f.toDouble()) },
-                        )
-                        reversedFiles = reversedPaths
+                        val reversedClips = try {
+                            preReverseClips(
+                                workingConfig.videoClips,
+                                enableAudio = workingConfig.enableAudio,
+                                shouldStop = shouldStopPolling,
+                                collectPath = { reversedPaths.add(it) },
+                                onProgress = { f -> reverseProgress(f.toDouble()) },
+                            )
+                        } finally {
+                            reversedFiles = reversedPaths
+                        }
                         workingConfig = workingConfig.copy(videoClips = reversedClips)
                         // Make sure the bar fully fills the reverse share before
                         // the transformer phase starts.
@@ -410,18 +422,21 @@ class RenderVideo(private val context: Context) {
                     if (needsPreTransitions && !shouldStopPolling.get()) {
                         Log.d(RENDER_TAG, "Pre-rendering overlap clip transitions")
                         val paths = mutableListOf<String>()
-                        val transitionedClips = preRenderTransitions(
-                            workingConfig.videoClips,
-                            enableAudio = workingConfig.enableAudio,
-                            globalChromaKey = workingConfig.chromaKey,
-                            endUs = ClipTransitionGeometry.clipTimelineEndUs(
-                                workingConfig.endUs, workingConfig.playbackSpeed
-                            ),
-                            shouldStop = shouldStopPolling,
-                            collectPath = { paths.add(it) },
-                            onProgress = { f -> transitionProgress(f.toDouble()) },
-                        )
-                        transitionFiles = paths
+                        val transitionedClips = try {
+                            preRenderTransitions(
+                                workingConfig.videoClips,
+                                enableAudio = workingConfig.enableAudio,
+                                globalChromaKey = workingConfig.chromaKey,
+                                endUs = ClipTransitionGeometry.clipTimelineEndUs(
+                                    workingConfig.endUs, workingConfig.playbackSpeed
+                                ),
+                                shouldStop = shouldStopPolling,
+                                collectPath = { paths.add(it) },
+                                onProgress = { f -> transitionProgress(f.toDouble()) },
+                            )
+                        } finally {
+                            transitionFiles = paths
+                        }
                         workingConfig = workingConfig.copy(videoClips = transitionedClips)
                         transitionProgress(1.0)
                     }
@@ -456,7 +471,7 @@ class RenderVideo(private val context: Context) {
                 } catch (e: Exception) {
                     mainHandler.post {
                         cleanupAllPreFiles()
-                        onError(e)
+                        onError(describeFailure(e))
                     }
                 }
             }.start()
@@ -484,7 +499,7 @@ class RenderVideo(private val context: Context) {
             // holds a job restarted under this id until the cancelled one has
             // reported. Like the gate, that waits for the codecs: the restarted
             // job's pre-render stages do not go through the gate, and without a
-            // codec they drop a transition or play a reversed clip forward.
+            // codec they fail the render.
             val report = { onError(CancellationException("Render canceled")) }
             val runner = runnerRef.get()
             if (runner == null) report() else runner.cancel(report)
@@ -495,6 +510,9 @@ class RenderVideo(private val context: Context) {
      * Pre-renders all clips with `reverseVideo == true` into single forward
      * MP4 temp files using [VideoReverser], and returns the rewritten clip
      * list. Forward clips pass through unchanged.
+     *
+     * A clip that cannot be reversed plays forward, except when the device is
+     * out of codecs: that is thrown, since a retry can still get it right.
      */
     private fun preReverseClips(
         clips: List<VideoClip>,
@@ -550,6 +568,9 @@ class RenderVideo(private val context: Context) {
                     ),
                 )
             } catch (e: Exception) {
+                // The export could still get by on software codecs, and would
+                // then play forward what a retry plays in reverse.
+                if (EncoderFailureClassifier.isTransientResourceFailure(e)) throw e
                 Log.e(
                     RENDER_TAG,
                     "Reverse pre-render failed for ${clip.inputPath}: ${e.message}. " +
@@ -579,7 +600,8 @@ class RenderVideo(private val context: Context) {
      * source. The blend itself is rendered at the requested speed for each side,
      * so footage inside the transition plays at the same speed as the rest of
      * the clip. If a transition cannot be rendered (e.g. dimension mismatch or
-     * not enough content) it degrades to a hard cut.
+     * not enough content) it degrades to a hard cut, except when the device is
+     * out of codecs: that is thrown, since a retry can still get it right.
      *
      * A blend that would start at or after [endUs] (the render's end on the
      * clips' timeline) never reaches the output, so it is not rendered: the
@@ -1113,7 +1135,7 @@ class RenderVideo(private val context: Context) {
             shouldStopPolling.set(true)
             exportGate.release()
             cleanupAudioTempFiles(audioTempFilesRef.get())
-            onError(if (error is ExportException) mapExportException(error) else error)
+            onError(describeFailure(error))
             if (config.outputPath == null) outputFile.delete()
         }
 
@@ -1173,6 +1195,7 @@ class RenderVideo(private val context: Context) {
                             ) {
                                 setEncoderFactory(encoderFactory)
                                 setVideoMimeType(outputMimeType)
+                                setMaxDelayBetweenMuxerSamplesMs(MUXER_SAMPLE_TIMEOUT_MS)
                                 // No audio mixer: every volume, a clip's and a
                                 // custom track's, is applied to that source's
                                 // own audio before mixing, so Media3's default
@@ -1214,7 +1237,7 @@ class RenderVideo(private val context: Context) {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    onError(e)
+                    onError(describeFailure(e))
                 }
             }
         }.start()
@@ -1470,6 +1493,28 @@ class RenderVideo(private val context: Context) {
     }
 
     /**
+     * [error] as the Flutter side should see it: [mapExportException] for the
+     * export and the decoders of the stages before it, and a shortage of codecs
+     * in those stages that Media3 has no part in as the same
+     * [CodecResourceExhaustedException].
+     */
+    private fun describeFailure(error: Throwable): Throwable = when {
+        error is ExportException -> mapExportException(error)
+        EncoderFailureClassifier.isTransientResourceFailure(error) ->
+            codecShortage(error, "Underlying error: ${error.message}")
+        else -> error
+    }
+
+    private fun codecShortage(cause: Throwable, detail: String) = CodecResourceExhaustedException(
+        "The video codec could not be acquired: the device's codec " +
+                "resources are exhausted or the codec session was " +
+                "reclaimed. This is transient — retrying once other " +
+                "codec sessions are released is expected to succeed. " +
+                detail,
+        cause,
+    )
+
+    /**
      * Translates a Media3 [ExportException] into a more specific, descriptive
      * error where possible.
      *
@@ -1496,14 +1541,7 @@ class RenderVideo(private val context: Context) {
                 "${exception.message}"
 
         if (EncoderFailureClassifier.isTransientResourceFailure(exception)) {
-            return CodecResourceExhaustedException(
-                "The video codec could not be acquired: the device's codec " +
-                        "resources are exhausted or the codec session was " +
-                        "reclaimed. This is transient — retrying once other " +
-                        "codec sessions are released is expected to succeed. " +
-                        detail,
-                exception,
-            )
+            return codecShortage(exception, detail)
         }
 
         // A permanent decoder failure says nothing about the encoder, so it is

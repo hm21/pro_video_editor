@@ -1,3 +1,8 @@
+## 2.67.6
+- **FIX**(android): An export no longer fails as soon as the device has no hardware decoder left. A composition needs a decoder per video layer at the same time, and every open video player holds one too, so a few layers could be enough on some phones, and every retry failed the same way. A video whose decoder does not start is now decoded by the next one that supports it, in the end by a software decoder. That is slower, so releasing preview players before an export is still worth it. It also applies to splitting a video, to reversed clips and to overlapping transitions. A video that no other decoder on the device supports, often 10-bit HEVC, still fails as before.
+- **FIX**(android): A render no longer leaves out a transition or plays a reversed clip forward when the device is out of codecs for them. It fails with a transient `RenderEncoderException` instead, so that a retry can get it right.
+- **FIX**(android): A render that has to decode a long way before its first frame, such as a 4K video trimmed far behind a keyframe, is no longer given up after 10 seconds. It now has the 20 seconds every render has to make progress.
+
 ## 2.67.5
 - **FIX**(iOS, macOS): A dissolve, slide, push or wipe next to a clip whose file only marks its picture as turned, as Android recordings do, no longer loses that clip. The export cut or faded to black where the preview showed the transition. This also applies to the transition that loops a video back to its start.
 - **FIX**(iOS, macOS): A wipe to a clip that is stored turned, as phones store portrait recordings, now runs in its direction in the export. To a portrait iPhone recording in SDR, a wipe to the left ran from the bottom to the top.

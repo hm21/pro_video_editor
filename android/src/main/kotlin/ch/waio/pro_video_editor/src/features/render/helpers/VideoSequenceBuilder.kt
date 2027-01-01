@@ -1085,6 +1085,11 @@ class VideoSequenceBuilder(
                     )
                 )
             } catch (e: Exception) {
+                // See RenderVideo.preReverseClips.
+                if (EncoderFailureClassifier.isTransientResourceFailure(e)) {
+                    temporaryFiles.forEach { it.delete() }
+                    throw e
+                }
                 Log.e(
                     RENDER_TAG,
                     "Reverse pre-render failed for ${clip.inputPath}: ${e.message}. " +

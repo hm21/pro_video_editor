@@ -80,6 +80,9 @@ object ClipTransitionRenderer {
      * @param incomingFrameBlending The same for the incoming side.
      * @return The rendered transition clip, or `null` if it could not be
      *  produced (caller should fall back to a hard cut).
+     * @throws Exception if the device is out of codecs
+     *  ([EncoderFailureClassifier.isTransientResourceFailure]), since a retry
+     *  can still produce it.
      */
     fun renderSync(
         context: Context,
@@ -186,7 +189,12 @@ object ClipTransitionRenderer {
             var muxerStarted = false
             var audioTrackIdx = -1
             var videoTrackIdx = -1
-            val encoder = createEncoder(width, height, frameDurationUs)
+            val encoder = try {
+                createEncoder(width, height, frameDurationUs)
+            } catch (e: Exception) {
+                muxer.release()
+                throw VideoDecoderStarter.namingTheCodec(e, isDecoder = false)
+            }
             val encInfo = MediaCodec.BufferInfo()
             var outFramesRaf: RandomAccessFile? = null
             var inFramesRaf: RandomAccessFile? = null
@@ -345,6 +353,9 @@ object ClipTransitionRenderer {
         } catch (e: Exception) {
             Log.e(RENDER_TAG, "Transition pre-render failed: ${e.message}", e)
             outputFile.delete()
+            // The export could still get by on software codecs, and would then
+            // show a hard cut where a retry shows the transition.
+            if (EncoderFailureClassifier.isTransientResourceFailure(e)) throw e
             return null
         } finally {
             workDir.deleteRecursively()
@@ -501,9 +512,6 @@ object ClipTransitionRenderer {
         }
         extractor.selectTrack(videoTrackIndex)
         val inputFormat = extractor.getTrackFormat(videoTrackIndex)
-        val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: run {
-            extractor.release(); return null
-        }
         val codedWidth = inputFormat.getInteger(MediaFormat.KEY_WIDTH)
         val codedHeight = inputFormat.getInteger(MediaFormat.KEY_HEIGHT)
         val rotation = if (inputFormat.containsKey(MediaFormat.KEY_ROTATION))
@@ -522,9 +530,12 @@ object ClipTransitionRenderer {
             // reason) rather than apply the container rotation itself.
             if (rotation != 0) it.setInteger(MediaFormat.KEY_ROTATION, 0)
         }
-        val decoder = MediaCodec.createDecoderByType(mime)
-        decoder.configure(decoderFormat, null, null, 0)
-        decoder.start()
+        val decoder = try {
+            VideoDecoderStarter.start(decoderFormat)
+        } catch (e: Exception) {
+            extractor.release()
+            throw e
+        }
 
         // Spill frames to disk as they decode: a long 1080p transition holds
         // hundreds of MB of I420 frames, which OOM'd when kept in a list.

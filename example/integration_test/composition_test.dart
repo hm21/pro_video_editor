@@ -26,6 +26,7 @@ void main() {
   const testDPath = 'assets/tests/test_d.mp4'; // 1920x1080, 30fps, no audio
   // 640x360 flagged -90° like a phone recording, so it shows 360x640.
   const testGPath = 'assets/tests/test_g.mp4';
+  const tenBitPath = 'assets/tests/hevc_10bit_30fps.mp4'; // 320x180, Main 10
   // HEVC Main 10, HLG/BT.2020, 1920x1080 flagged -90°, so it shows 1080x1920.
   const hevcPath = kVideoEditorExampleHevcPath;
 
@@ -481,6 +482,97 @@ void main() {
       expect(result, isNotNull);
       final out = await pve.getMetadata(EditorVideo.memory(result));
       expectResolution(out, m.resolution);
+    });
+  });
+
+  group('Composition - Decoders', () {
+    testWidgets('more layers than a phone has hardware decoders render', (
+      tester,
+    ) async {
+      // Every layer holds a decoder for the whole render. A Galaxy S26 runs
+      // out at about 15; the rest then decode in software.
+      const columns = 5;
+      const rows = 4;
+      const cell = Size(128, 72);
+      const red = Color(0xFFFF0000);
+      const canvas = Size(640, 360);
+
+      final result = await pve.renderVideo(
+        VideoRenderData(
+          composition: VideoComposition(
+            canvasSize: canvas,
+            backgroundColor: red,
+            layers: [
+              for (var i = 0; i < columns * rows; i++)
+                VideoLayer(
+                  clips: [
+                    VideoSegment(
+                      video: EditorVideo.asset(testGPath),
+                      endTime: const Duration(seconds: 1),
+                    ),
+                  ],
+                  transform: SegmentTransform(
+                    offset: Offset(
+                      i % columns * cell.width,
+                      i ~/ columns * cell.height,
+                    ),
+                    size: cell,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+      final frame = await frameOf(EditorVideo.memory(result), canvas);
+      for (var i = 0; i < columns * rows; i++) {
+        final pixel = frame.at(
+          (i % columns + 0.5) / columns,
+          (i ~/ columns + 0.5) * cell.height / canvas.height,
+        );
+        expect(isRed(pixel), isFalse, reason: 'Layer $i is missing: $pixel');
+      }
+      expect(
+        isRed(frame.at(0.5, 0.9)),
+        isTrue,
+        reason: 'The background below the layers should show',
+      );
+    });
+
+    testWidgets('10-bit layers render or report the lack of decoders', (
+      tester,
+    ) async {
+      // Software decoders often know 8 bits only. One of those must not take
+      // over: it starts, fails on the video, and hides the shortage that a
+      // retry gets around.
+      Future<Uint8List> render(int layers) => pve.renderVideo(
+        VideoRenderData(
+          composition: VideoComposition(
+            canvasSize: const Size(320, 180),
+            layers: [
+              for (var i = 0; i < layers; i++)
+                VideoLayer(
+                  clips: [VideoSegment(video: EditorVideo.asset(tenBitPath))],
+                ),
+            ],
+          ),
+        ),
+      );
+
+      try {
+        await render(1);
+      } on Exception catch (e) {
+        markTestSkipped('This device does not decode 10-bit HEVC: $e');
+        return;
+      }
+
+      try {
+        final out = await pve.getMetadata(EditorVideo.memory(await render(20)));
+        expectResolution(out, const Size(320, 180));
+      } on RenderEncoderException catch (e) {
+        expect(e.isTransient, isTrue, reason: '$e');
+        expect(e.codecKind, RenderCodecKind.decoder, reason: '$e');
+      }
     });
   });
 

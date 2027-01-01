@@ -15,6 +15,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import ch.waio.pro_video_editor.src.shared.media.decoderFallbackAssetLoaderFactory
 
 /**
  * An [ExportRunner] for a Media3 [Transformer] that writes [composition] to
@@ -108,6 +109,7 @@ private class TransformerEngine(
         transformer = Transformer.Builder(context)
             .setLooper(looper)
             .setClock(clock)
+            .setAssetLoaderFactory(decoderFallbackAssetLoaderFactory(context, clock))
             .apply(configure)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {

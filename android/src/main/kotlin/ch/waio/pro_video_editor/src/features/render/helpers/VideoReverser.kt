@@ -305,7 +305,12 @@ object VideoReverser {
         // hardware encoder rejects the configuration. Without this, a source
         // bitrate that is invalid for AVC (e.g. taken from an HEVC source)
         // would throw a MediaCodec.CodecException and crash the reverse thread.
-        val encoder = createAllIntraEncoder(outMime, width, height, frameRate, rawBitRate)
+        val encoder = try {
+            createAllIntraEncoder(outMime, width, height, frameRate, rawBitRate)
+        } catch (e: Exception) {
+            extractor.release()
+            throw VideoDecoderStarter.namingTheCodec(e, isDecoder = false)
+        }
 
         // Decoder: flexible YUV so getOutputImage() works on all devices.
         val decoderFormat = extractor.getTrackFormat(videoTrackIndex).also {
@@ -314,9 +319,13 @@ object VideoReverser {
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
             )
         }
-        val decoder = MediaCodec.createDecoderByType(mime)
-        decoder.configure(decoderFormat, null, null, 0)
-        decoder.start()
+        val decoder = try {
+            VideoDecoderStarter.start(decoderFormat)
+        } catch (e: Exception) {
+            encoder.release()
+            extractor.release()
+            throw e
+        }
 
         val tempMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         // Carry over container-level rotation so the Phase-A output file is

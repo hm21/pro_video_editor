@@ -16,6 +16,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 import ch.waio.pro_video_editor.src.shared.media.contentUri
+import ch.waio.pro_video_editor.src.shared.media.decoderFallbackAssetLoaderFactory
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
@@ -108,6 +109,7 @@ class VideoTranscoder(private val context: Context) {
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)  // Force H.264 output
                     .setEncoderFactory(encoderFactory)
+                    .setAssetLoaderFactory(decoderFallbackAssetLoaderFactory(context))
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, result: ExportResult) {
                             Log.i(RENDER_TAG, "Transcoding completed: ${outputFile.absolutePath}")
