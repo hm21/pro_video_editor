@@ -1,3 +1,6 @@
+## 2.67.6
+- **FIX**(android): An export no longer fails because the device has no hardware decoder left. A composition needs a decoder per video layer at the same time, and every open video player holds one too, so a few layers could be enough on some phones, and every retry failed the same way. A video whose decoder does not start is now decoded by the next one for its format, in the end by a software decoder, which is slower. This also applies to splitting a video and to extracting and merging audio.
+
 ## 2.67.5
 - **FIX**(iOS, macOS): A dissolve, slide, push or wipe next to a clip whose file only marks its picture as turned, as Android recordings do, no longer loses that clip. The export cut or faded to black where the preview showed the transition. This also applies to the transition that loops a video back to its start.
 - **FIX**(iOS, macOS): A wipe to a clip that is stored turned, as phones store portrait recordings, now runs in its direction in the export. To a portrait iPhone recording in SDR, a wipe to the left ran from the bottom to the top.

@@ -484,6 +484,61 @@ void main() {
     });
   });
 
+  group('Composition - Decoders', () {
+    testWidgets('more layers than a phone has hardware decoders render', (
+      tester,
+    ) async {
+      // Every layer holds a decoder for the whole render. A Galaxy S26 runs
+      // out at about 15; the rest then decode in software.
+      const columns = 5;
+      const rows = 4;
+      const cell = Size(128, 72);
+      const red = Color(0xFFFF0000);
+      const canvas = Size(640, 360);
+
+      final result = await pve.renderVideo(
+        VideoRenderData(
+          composition: VideoComposition(
+            canvasSize: canvas,
+            backgroundColor: red,
+            layers: [
+              for (var i = 0; i < columns * rows; i++)
+                VideoLayer(
+                  clips: [
+                    VideoSegment(
+                      video: EditorVideo.asset(testGPath),
+                      endTime: const Duration(seconds: 1),
+                    ),
+                  ],
+                  transform: SegmentTransform(
+                    offset: Offset(
+                      i % columns * cell.width,
+                      i ~/ columns * cell.height,
+                    ),
+                    size: cell,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+      final frame = await frameOf(EditorVideo.memory(result), canvas);
+      for (var i = 0; i < columns * rows; i++) {
+        final pixel = frame.at(
+          (i % columns + 0.5) / columns,
+          (i ~/ columns + 0.5) * cell.height / canvas.height,
+        );
+        expect(isRed(pixel), isFalse, reason: 'Layer $i is missing: $pixel');
+      }
+      expect(
+        isRed(frame.at(0.5, 0.9)),
+        isTrue,
+        reason: 'The background below the layers should show',
+      );
+    });
+  });
+
   group('Composition - Audio & opacity', () {
     testWidgets('semi-transparent overlay layer renders', (tester) async {
       final m = await meta(testAPath);
