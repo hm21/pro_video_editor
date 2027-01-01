@@ -23,6 +23,7 @@ specification itself changes.
 | E | `test_e.mp4` | Codec fallback / re-encode |
 | F | `test_f.mp4` | Audio codec and bitrate |
 | G | `test_g.mp4` | Rotation metadata (display matrix) |
+| 10-bit | `hevc_10bit_30fps.mp4` | HEVC Main 10, which many software decoders do not support |
 | 4K-A | `test_4k_a.mp4` | Large file / memory stress |
 | 4K-B | `test_4k_b.mp4` | Large file / memory stress |
 

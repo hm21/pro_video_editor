@@ -882,7 +882,7 @@ try {
 | iOS, macOS | `NSError.domain`, e.g. `AVFoundationErrorDomain`, `NSPOSIXErrorDomain`, `ExportWatchdog` | `NSError.code` (`-11807` for `AVErrorDiskFull`) | the `NSUnderlyingErrorKey` chain |
 | Android | the outermost throwable's class, e.g. `androidx.media3.transformer.ExportException` | `ExportException.errorCode` and its name, e.g. `ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED` | the Java cause chain |
 
-A `RenderEncoderException` carries the same details in its `details` field. When it is transient (`isTransient`), a codec could not be acquired because the device ran out of them, and on Android `codecKind` says which: `RenderCodecKind.decoder` means the device had no decoder left for one of the inputs. The render's layers share the device's decoders with preview players and other exports, so fewer layers or releasing those players fixes it. `RenderCodecKind.encoder` means the output encoder was not available, which neither fixes.
+A `RenderEncoderException` carries the same details in its `details` field. When it is transient (`isTransient`), a codec could not be acquired because the device ran out of them, and on Android `codecKind` says which: `RenderCodecKind.decoder` means the device had no decoder left for one of the inputs. The render's layers share the device's decoders with preview players and other exports, so fewer layers or releasing those players fixes it. This mostly concerns 10-bit HEVC: other videos move to a software decoder when no hardware decoder is left, and then only take longer. Release preview players before an export to keep it fast. `RenderCodecKind.encoder` means the output encoder was not available, which neither fixes.
 
 ```dart
 try {

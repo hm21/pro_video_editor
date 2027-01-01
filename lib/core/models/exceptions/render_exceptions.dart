@@ -60,8 +60,11 @@ class RenderEncoderException implements Exception {
   /// everything else still holding one: preview players, a concurrent export,
   /// other apps. A [RenderCodecKind.decoder] shortage is therefore fixed by
   /// rendering fewer layers together or by releasing those players first; a
-  /// shortage of the [RenderCodecKind.encoder] is fixed by neither. Read from
-  /// the Media3 error code in [details], so only Android reports it.
+  /// shortage of the [RenderCodecKind.encoder] is fixed by neither. A video is
+  /// decoded in software when no hardware decoder is left, which is slower, so
+  /// this is mostly reported for one that only the hardware supports, such as
+  /// 10-bit HEVC on many devices. Read from the Media3 error code in [details],
+  /// so only Android reports it.
   RenderCodecKind? get codecKind => switch (details?.codeName) {
     'ERROR_CODE_DECODER_INIT_FAILED' => RenderCodecKind.decoder,
     'ERROR_CODE_ENCODER_INIT_FAILED' ||
