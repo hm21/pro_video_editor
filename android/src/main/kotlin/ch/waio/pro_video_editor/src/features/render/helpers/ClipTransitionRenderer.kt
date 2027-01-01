@@ -189,7 +189,12 @@ object ClipTransitionRenderer {
             var muxerStarted = false
             var audioTrackIdx = -1
             var videoTrackIdx = -1
-            val encoder = createEncoder(width, height, frameDurationUs)
+            val encoder = try {
+                createEncoder(width, height, frameDurationUs)
+            } catch (e: Exception) {
+                muxer.release()
+                throw VideoDecoderStarter.namingTheCodec(e, isDecoder = false)
+            }
             val encInfo = MediaCodec.BufferInfo()
             var outFramesRaf: RandomAccessFile? = null
             var inFramesRaf: RandomAccessFile? = null

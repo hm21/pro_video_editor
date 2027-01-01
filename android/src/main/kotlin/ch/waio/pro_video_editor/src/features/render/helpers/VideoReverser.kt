@@ -309,7 +309,7 @@ object VideoReverser {
             createAllIntraEncoder(outMime, width, height, frameRate, rawBitRate)
         } catch (e: Exception) {
             extractor.release()
-            throw e
+            throw VideoDecoderStarter.namingTheCodec(e, isDecoder = false)
         }
 
         // Decoder: flexible YUV so getOutputImage() works on all devices.

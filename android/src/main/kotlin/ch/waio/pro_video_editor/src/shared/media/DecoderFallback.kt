@@ -1,6 +1,8 @@
 package ch.waio.pro_video_editor.src.shared.media
 
 import android.content.Context
+import android.os.Looper
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Clock
@@ -11,6 +13,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.transformer.AssetLoader
 import androidx.media3.transformer.DefaultAssetLoaderFactory
 import androidx.media3.transformer.DefaultDecoderFactory
+import androidx.media3.transformer.EditedMediaItem
 import ch.waio.pro_video_editor.src.shared.logging.PluginLog as Log
 
 private const val TAG = "DecoderFallback"
@@ -35,13 +38,39 @@ private const val TAG = "DecoderFallback"
 fun decoderFallbackAssetLoaderFactory(
     context: Context,
     clock: Clock = Clock.DEFAULT,
-): AssetLoader.Factory = AssetLoader.Factory { item, looper, listener, settings ->
-    // One per item, because Media3 only tells a selector the MIME type, and
+): AssetLoader.Factory {
+    // Images need no decoder, and every factory that loads one starts a thread.
+    val images = DefaultAssetLoaderFactory(
+        context, DefaultDecoderFactory.Builder(context).build(), clock, /* logSessionId= */ null
+    )
+    return AssetLoader.Factory { item, looper, listener, settings ->
+        if (item.isImage()) {
+            images.createAssetLoader(item, looper, listener, settings)
+        } else {
+            decoderFallbackAssetLoader(context, clock, item, looper, listener, settings)
+        }
+    }
+}
+
+@UnstableApi
+private fun EditedMediaItem.isImage(): Boolean =
+    mediaItem.localConfiguration.let { it != null && it.imageDurationMs != C.TIME_UNSET }
+
+@UnstableApi
+private fun decoderFallbackAssetLoader(
+    context: Context,
+    clock: Clock,
+    item: EditedMediaItem,
+    looper: Looper,
+    listener: AssetLoader.Listener,
+    settings: AssetLoader.CompositionSettings,
+): AssetLoader {
+    // One factory per item, because Media3 only tells a selector the MIME type, and
     // which decoders can take over depends on the track. A decoder factory of
     // our own would know it, but Media3 schedules an export differently with
     // any other than its own.
     val tracks = TrackFormats(listener)
-    DefaultAssetLoaderFactory(
+    return DefaultAssetLoaderFactory(
         context,
         DefaultDecoderFactory.Builder(context)
             .setEnableDecoderFallback(true)

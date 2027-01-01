@@ -48,15 +48,28 @@ object VideoDecoderStarter {
                 }
             )
         } catch (e: Exception) {
-            if (!EncoderFailureClassifier.isTransientResourceFailure(e)) throw e
-            throw ExportException.createForCodec(
-                e,
-                ExportException.ERROR_CODE_DECODER_INIT_FAILED,
-                ExportException.CodecInfo(
-                    format.toString(), /* isVideo= */ true, /* isDecoder= */ true, /* name= */ null
-                ),
-            )
+            throw namingTheCodec(e, isDecoder = true)
         }
+    }
+
+    /**
+     * [error] as the export itself would report it when it is a shortage of
+     * codecs, so that the app is told whether a decoder or an encoder was
+     * missing. Any other error stays as it is.
+     */
+    fun namingTheCodec(error: Exception, isDecoder: Boolean): Exception {
+        if (!EncoderFailureClassifier.isTransientResourceFailure(error)) return error
+        return ExportException.createForCodec(
+            error,
+            if (isDecoder) {
+                ExportException.ERROR_CODE_DECODER_INIT_FAILED
+            } else {
+                ExportException.ERROR_CODE_ENCODER_INIT_FAILED
+            },
+            ExportException.CodecInfo(
+                "before the export", /* isVideo= */ true, isDecoder, /* name= */ null
+            ),
+        )
     }
 
     /** The codec [create] makes, started, or released again when it does not start. */
